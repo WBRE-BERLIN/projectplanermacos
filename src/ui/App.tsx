@@ -12,6 +12,7 @@ import { Icon } from './icons';
 import { LaneView } from './LaneView';
 
 const APP_VERSION = __APP_VERSION__;
+const APP_CODENAME = __APP_CODENAME__;
 
 function confirmDiscard(): boolean {
   return !getState().dirty || window.confirm('Ungespeicherte Änderungen verwerfen?');
@@ -348,7 +349,10 @@ export function App() {
             Update {update.version} installieren und neu starten
           </button>
         )}
-        <span>Version {APP_VERSION}</span>
+        <span title="Codename des Releases, siehe Roadmap">
+          Version {APP_VERSION}
+          {APP_CODENAME ? ` „${APP_CODENAME}“` : ''}
+        </span>
       </div>
       {app.dialog?.type === 'task' && <TaskDialog key={app.dialog.id} id={app.dialog.id} />}
       {app.dialog?.type === 'project' && <ProjectDialog />}

@@ -52,6 +52,8 @@ jobs:
             exit 1
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          # Releases carry the code name of their milestone (docs/ROADMAP.md).
+          echo "CODENAME=$(node -p "require('./package.json').codename || ''")" >> "$GITHUB_ENV"
           npm version "$VERSION" --no-git-tag-version --allow-same-version
 
       - uses: actions/setup-node@v4
@@ -137,7 +139,7 @@ jobs:
         if: github.event_name == 'push' || github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION" "releases/ProjectPlaner_${VERSION}.dmg" --title "ProjectPlaner $VERSION" --generate-notes --target "$GITHUB_SHA"
+        run: gh release create "v$VERSION" "releases/ProjectPlaner_${VERSION}.dmg" --title "ProjectPlaner $VERSION${CODENAME:+ „$CODENAME“}" --generate-notes --target "$GITHUB_SHA"
 
       # Packages first, the version list last, so an app never sees a list that points to a file not yet there.
       - name: Upload to the update storage

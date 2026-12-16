@@ -6,27 +6,29 @@ Legende: ✅ gebaut · ◐ teilweise · ☐ offen · (eigen) = gibt es in MS Pro
 
 Die Reihenfolge ist ein Vorschlag: zuerst, was im Alltag jeden Tag fehlt, danach die großen eigenen Funktionen. Termine stehen bewusst keine drin.
 
+Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases heißen nach dem Meilenstein, an dem gerade gearbeitet wird oder der zuletzt fertig wurde; der Name steht in `package.json` unter `codename`, in der Statusleiste der App und im Titel des GitHub-Releases.
+
 ## Überblick
 
-| Nr. | Meilenstein | Ergebnis | Stand |
-|---|---|---|---|
-| M0 | Grundgerüst | Pläne anlegen, rechnen, als Gantt und in Bahnen sehen, mit MS Project austauschen | ✅ |
-| M1 | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ◐ |
-| M2 | Drucken und PDF | Ein Plan lässt sich an Bauherr und Firmen herausgeben | ☐ |
-| M3 | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ |
-| M4 | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ◐ |
-| M5 | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ◐ |
-| M6 | Ansichten und Formatierung | Alle gängigen Ansichten, Balken und Zeitskala frei gestaltbar | ◐ |
-| M7 | WBRE-Vorlage | Export im WBRE-Layout | ☐ |
-| M8 | Ressourcen und Kosten | Kapazitäten, Auslastung, Kosten | ☐ |
-| M9 | SharePoint und Zusammenarbeit | Pläne liegen in SharePoint, mehrere arbeiten daran | ☐ |
-| M10 | Claude | Pläne erzeugen, prüfen und erklären lassen | ☐ |
-| M11 | Auslieferung Mac | Signierte App mit automatischen Updates | ◐ |
-| M12 | Windows | Dieselbe App unter Windows, MS-Project-Lizenzen entfallen | ☐ |
+| Nr. | Codename | Meilenstein | Ergebnis | Stand |
+|---|---|---|---|---|
+| M0 | Moabit | Grundgerüst | Pläne anlegen, rechnen, als Gantt und in Bahnen sehen, mit MS Project austauschen | ✅ |
+| M1 | Wedding | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ◐ |
+| M2 | Kreuzberg | Drucken und PDF | Ein Plan lässt sich an Bauherr und Firmen herausgeben | ☐ |
+| M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ |
+| M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ◐ |
+| M5 | Britz | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ◐ |
+| M6 | Schöneberg | Ansichten und Formatierung | Alle gängigen Ansichten, Balken und Zeitskala frei gestaltbar | ◐ |
+| M7 | Westend | WBRE-Vorlage | Export im WBRE-Layout | ☐ |
+| M8 | Tegel | Ressourcen und Kosten | Kapazitäten, Auslastung, Kosten | ☐ |
+| M9 | Grunewald | SharePoint und Zusammenarbeit | Pläne liegen in SharePoint, mehrere arbeiten daran | ☐ |
+| M10 | Adlershof | Claude | Pläne erzeugen, prüfen und erklären lassen | ☐ |
+| M11 | Wannsee | Auslieferung Mac | Signierte App mit automatischen Updates | ◐ |
+| M12 | Charlottenburg | Windows | Dieselbe App unter Windows, MS-Project-Lizenzen entfallen | ☐ |
 
 ---
 
-## M0 – Grundgerüst ✅
+## M0 „Moabit“ – Grundgerüst ✅
 
 **Vorgänge**
 - ✅ Vorgänge, Meilensteine, Sammelvorgänge, Gliederung (höher/tiefer stufen), ein- und ausklappen
@@ -60,7 +62,7 @@ Die Reihenfolge ist ein Vorschlag: zuerst, was im Alltag jeden Tag fehlt, danach
 
 ---
 
-## M1 – Tabelle wie in MS Project
+## M1 „Wedding“ – Tabelle wie in MS Project
 
 Ziel: Die tägliche Arbeit in der Vorgangstabelle fühlt sich an wie in MS Project.
 
@@ -96,11 +98,11 @@ Ziel: Die tägliche Arbeit in der Vorgangstabelle fühlt sich an wie in MS Proje
 - ☐ Verknüpfen durch Ziehen von Balken zu Balken; Verknüpfung per Doppelklick auf den Pfeil bearbeiten
 - ☐ Vorgänger und Nachfolger im Dialog als Tabelle
 
-🏁 **Meilenstein M1:** Ein Plan mit 500 Vorgängen lässt sich ohne Maus-Umwege so schnell bearbeiten wie in MS Project.
+🏁 **Meilenstein M1 „Wedding“:** Ein Plan mit 500 Vorgängen lässt sich ohne Maus-Umwege so schnell bearbeiten wie in MS Project.
 
 ---
 
-## M2 – Drucken und PDF
+## M2 „Kreuzberg“ – Drucken und PDF
 
 Ziel: Pläne herausgeben.
 
@@ -113,11 +115,11 @@ Ziel: Pläne herausgeben.
 - ☐ Bild der Ansicht kopieren (für E-Mail und PowerPoint)
 - ☐ Export nach Excel und CSV, Import aus Excel
 
-🏁 **Meilenstein M2:** Ein Rahmenterminplan geht als PDF in A3 und A0 an den Bauherrn.
+🏁 **Meilenstein M2 „Kreuzberg“:** Ein Rahmenterminplan geht als PDF in A3 und A0 an den Bauherrn.
 
 ---
 
-## M3 – Terminberechnung vollständig
+## M3 „Dahlem“ – Terminberechnung vollständig
 
 Ziel: In jedem Fall dieselben Termine wie MS Project.
 
@@ -147,11 +149,11 @@ Ziel: In jedem Fall dieselben Termine wie MS Project.
 - ☐ Teilprojekte einfügen (Masterprojekt)
 - ☐ Verknüpfungen zwischen Projekten
 
-🏁 **Meilenstein M3:** Zehn echte WBRE-Pläne aus MS Project ergeben nach dem Import bei jedem Vorgang dieselben Termine.
+🏁 **Meilenstein M3 „Dahlem“:** Zehn echte WBRE-Pläne aus MS Project ergeben nach dem Import bei jedem Vorgang dieselben Termine.
 
 ---
 
-## M4 – Fortschritt und Soll-Ist
+## M4 „Friedenau“ – Fortschritt und Soll-Ist
 
 Ziel: Pläne fortschreiben und Abweichungen belegen.
 
@@ -177,11 +179,11 @@ Ziel: Pläne fortschreiben und Abweichungen belegen.
 - ☐ Störungen und Behinderungen am Vorgang festhalten, mit Auswirkung auf das Projektende (eigen)
 - ☐ Projekte vergleichen (zwei Dateien)
 
-🏁 **Meilenstein M4:** Der monatliche Terminbericht mit Soll-Ist-Vergleich entsteht aus dem Plan, ohne Excel.
+🏁 **Meilenstein M4 „Friedenau“:** Der monatliche Terminbericht mit Soll-Ist-Vergleich entsteht aus dem Plan, ohne Excel.
 
 ---
 
-## M5 – Bau-Funktionen (eigen)
+## M5 „Britz“ – Bau-Funktionen (eigen)
 
 Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt.
 
@@ -215,11 +217,11 @@ Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt
 **Geld**
 - ☐ Zahlungsplan und Mittelabfluss aus dem Terminplan
 
-🏁 **Meilenstein M5:** Ein Vergabeterminplan für 20 Gewerke entsteht in zehn Minuten aus Vorlagen.
+🏁 **Meilenstein M5 „Britz“:** Ein Vergabeterminplan für 20 Gewerke entsteht in zehn Minuten aus Vorlagen.
 
 ---
 
-## M6 – Ansichten und Formatierung
+## M6 „Schöneberg“ – Ansichten und Formatierung
 
 **Gestalten**
 - ☐ Balkenarten: Aussehen nach Regeln (kritisch, Meilenstein, Sammelvorgang, manuell, Puffer, Stichtag)
@@ -243,11 +245,11 @@ Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt
 - ☐ Projektübersicht, kritische Vorgänge, verspätete Vorgänge, anstehende Vorgänge, Meilensteine
 - ☐ Dashboard mit Kennzahlen und Diagrammen
 
-🏁 **Meilenstein M6:** Jede in MS Project übliche Darstellung eines Plans lässt sich nachbauen.
+🏁 **Meilenstein M6 „Schöneberg“:** Jede in MS Project übliche Darstellung eines Plans lässt sich nachbauen.
 
 ---
 
-## M7 – WBRE-Vorlage
+## M7 „Westend“ – WBRE-Vorlage
 
 Braucht die Vorlagendatei.
 
@@ -255,11 +257,11 @@ Braucht die Vorlagendatei.
 - ☐ WBRE-Plankopf, Logo, Farben und Schrift als Standard für Druck und PDF
 - ☐ Übersicht für Bauherrenberichte (Meilensteine, Ampeln, Abweichungen)
 
-🏁 **Meilenstein M7:** Der Plan steht per Knopfdruck im WBRE-Layout.
+🏁 **Meilenstein M7 „Westend“:** Der Plan steht per Knopfdruck im WBRE-Layout.
 
 ---
 
-## M8 – Ressourcen und Kosten
+## M8 „Tegel“ – Ressourcen und Kosten
 
 - ◐ Ressourcennamen je Vorgang (als Text; werden beim MS-Project-Austausch übernommen)
 - ☐ Ressourcentabelle: Arbeit, Material, Kosten; Kürzel, Gruppe, maximale Einheiten, Kalender
@@ -271,11 +273,11 @@ Braucht die Vorlagendatei.
 - ☐ Ertragswertanalyse (Earned Value)
 - ☐ Gemeinsamer Ressourcenpool über mehrere Projekte; Anbindung an die WBRE-Kapazitätsplanung (eigen)
 
-🏁 **Meilenstein M8:** Die Auslastung des Teams über alle laufenden Projekte ist sichtbar.
+🏁 **Meilenstein M8 „Tegel“:** Die Auslastung des Teams über alle laufenden Projekte ist sichtbar.
 
 ---
 
-## M9 – SharePoint und Zusammenarbeit
+## M9 „Grunewald“ – SharePoint und Zusammenarbeit
 
 Braucht eine App-Registrierung in Entra ID.
 
@@ -294,11 +296,11 @@ Braucht eine App-Registrierung in Entra ID.
 - ☐ Nur-Lesen-Link für Bauherr und Firmen (Ansicht im Browser)
 - ☐ Gleichzeitiges Bearbeiten in Echtzeit
 
-🏁 **Meilenstein M9:** Zwei Kolleginnen arbeiten am selben Plan, ohne sich Dateien zu schicken.
+🏁 **Meilenstein M9 „Grunewald“:** Zwei Kolleginnen arbeiten am selben Plan, ohne sich Dateien zu schicken.
 
 ---
 
-## M10 – Claude (eigen)
+## M10 „Adlershof“ – Claude (eigen)
 
 Braucht einen API-Schlüssel, der sicher auf dem Rechner abgelegt wird.
 
@@ -310,11 +312,11 @@ Braucht einen API-Schlüssel, der sicher auf dem Rechner abgelegt wird.
 - ☐ Aus einem Besprechungsprotokoll Terminänderungen vorschlagen, die man einzeln annimmt
 - ☐ Alles als Vorschlag mit Vorschau; nichts ändert den Plan ohne Bestätigung
 
-🏁 **Meilenstein M10:** Ein erster Rahmenterminplan entsteht aus drei Sätzen und wird danach von Hand verfeinert.
+🏁 **Meilenstein M10 „Adlershof“:** Ein erster Rahmenterminplan entsteht aus drei Sätzen und wird danach von Hand verfeinert.
 
 ---
 
-## M11 – Auslieferung Mac
+## M11 „Wannsee“ – Auslieferung Mac
 
 - ✅ Mac-App für Apple Silicon und Intel, gebaut auf GitHub
 - ◐ Updates über den WBRE-Update-Server (Ablauf steht; es fehlen Schlüssel und Zugangsdaten im Repo)
@@ -327,18 +329,18 @@ Braucht einen API-Schlüssel, der sicher auf dem Rechner abgelegt wird.
 - ☐ Hilfe und „Neuigkeiten“ nach einem Update
 - ☐ Englische Oberfläche
 
-🏁 **Meilenstein M11:** Die App lässt sich ohne Terminal-Befehl installieren und hält sich selbst aktuell.
+🏁 **Meilenstein M11 „Wannsee“:** Die App lässt sich ohne Terminal-Befehl installieren und hält sich selbst aktuell.
 
 ---
 
-## M12 – Windows
+## M12 „Charlottenburg“ – Windows
 
 - ☐ Windows-Build mit Installer
 - ☐ Signatur und Updates wie auf dem Mac
 - ☐ mpp-Konverter mit Java-Laufzeit für Windows
 - ☐ Tastenkürzel und Dialoge nach Windows-Gewohnheit
 
-🏁 **Meilenstein M12:** MS Project wird im Büro nicht mehr gebraucht.
+🏁 **Meilenstein M12 „Charlottenburg“:** MS Project wird im Büro nicht mehr gebraucht.
 
 ---
 

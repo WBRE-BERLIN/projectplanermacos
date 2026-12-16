@@ -2,6 +2,7 @@
   "name": "projectplaner",
   "private": true,
   "version": "0.2.1",
+  "codename": "Moabit",
   "type": "module",
   "scripts": {
     "dev": "vite",
