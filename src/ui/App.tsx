@@ -1,111 +1,19 @@
 import { useEffect, useState } from 'react';
 import { fmt, today } from '../core/dates';
-import { exportMspdi, importMspdi } from '../core/mspdi';
-import { deleteTasks, deserialize, indent, insertTask, linkTasks, moveTask, serialize, setPercent, unlinkTasks, updateTasks } from '../core/ops';
 import { projectFinish } from '../core/scheduler';
-import { hoaiTemplate } from '../core/templates';
-import { checkForUpdate, isTauri, openAnyProject, openMsProject, saveText, type UpdateInfo } from '../files';
-import { apply, getState, load, newBlank, redo, set, undo, useApp, ZOOMS, type ColorBy, type LaneGroup } from '../store';
-import { ProjectDialog, StaendeDialog, TaskDialog } from './Dialogs';
+import { checkForUpdate, isTauri, type UpdateInfo } from '../files';
+import { redo, set, setColumns, undo, useApp, ZOOMS, type ColorBy, type LaneGroup } from '../store';
+import { actions } from './actions';
+import { LinkDialog, ProjectDialog, RecurringDialog, StaendeDialog, TaskDialog } from './Dialogs';
 import { GanttView } from './GanttView';
 import { Icon } from './icons';
 import { LaneView } from './LaneView';
+import { ContextMenu } from './Menu';
+import { FILTERS, GROUPS, type GroupBy } from './rows';
+import { TABLES } from './TaskGrid';
 
 const APP_VERSION = __APP_VERSION__;
 const APP_CODENAME = __APP_CODENAME__;
-
-function confirmDiscard(): boolean {
-  return !getState().dirty || window.confirm('Ungespeicherte Änderungen verwerfen?');
-}
-
-async function guard(fn: () => Promise<void>) {
-  try {
-    await fn();
-  } catch (e) {
-    set({ message: e instanceof Error ? e.message : String(e) });
-  }
-}
-
-const actions = {
-  newBlank: () => confirmDiscard() && newBlank(),
-  newTemplate: () => confirmDiscard() && load(hoaiTemplate(), 'Unbenannt'),
-  open: () =>
-    guard(async () => {
-      if (!confirmDiscard()) return;
-      set({ message: undefined });
-      const f = await openAnyProject();
-      if (!f) return;
-      const name = f.name.replace(/\.(wbplan|xml|mpp|mpt)$/i, '');
-      if (f.kind === 'wbplan') load(deserialize(f.text), name, f.path);
-      else load(importMspdi(f.text), name);
-    }),
-  save: (as = false) =>
-    guard(async () => {
-      const s = getState();
-      const r = await saveText(serialize(s.project), s.fileName === 'Unbenannt' ? s.project.name : s.fileName, 'ProjectPlaner', 'wbplan', as ? undefined : s.filePath);
-      if (r) set({ dirty: false, fileName: r.name.replace(/\.wbplan$/i, ''), filePath: r.path, message: undefined });
-    }),
-  importXml: () =>
-    guard(async () => {
-      if (!confirmDiscard()) return;
-      set({ message: undefined });
-      const f = await openMsProject();
-      if (f) load(importMspdi(f.xml), f.name.replace(/\.(xml|mpp|mpt)$/i, ''));
-    }),
-  exportXml: () =>
-    guard(async () => {
-      const s = getState();
-      await saveText(exportMspdi(s.project), s.project.name, 'MS Project XML', 'xml');
-    }),
-  insert: (kind: 'task' | 'milestone' | 'summary') => {
-    const s = getState();
-    const sel = s.selection[0];
-    const at = sel === undefined ? s.project.tasks.length : s.project.tasks.findIndex((t) => t.id === sel);
-    let newId = 0;
-    apply((p) => {
-      if (kind === 'summary') {
-        // a summary with one task below it, as MS Project does
-        const a = insertTask(p, at, { name: 'Neuer Sammelvorgang' });
-        const level = a.project.tasks[at].level;
-        const b = insertTask(a.project, at + 1, { name: 'Neuer Vorgang', level: level + 1 });
-        newId = a.id;
-        return b.project;
-      }
-      const r = insertTask(p, at, kind === 'milestone' ? { name: 'Neuer Meilenstein', duration: 0 } : { name: 'Neuer Vorgang' });
-      newId = r.id;
-      return r.project;
-    });
-    set({ selection: [newId] });
-  },
-  remove: () => {
-    const sel = getState().selection;
-    if (sel.length) apply((p) => deleteTasks(p, sel), { selection: [] });
-  },
-  indent: (d: 1 | -1) => apply((p) => indent(p, getState().selection, d)),
-  move: (d: 1 | -1) => {
-    const sel = getState().selection;
-    if (sel.length === 1) apply((p) => moveTask(p, sel[0], d));
-  },
-  link: () => apply((p) => linkTasks(p, getState().selection)),
-  unlink: () => apply((p) => unlinkTasks(p, getState().selection)),
-  manual: (manual: boolean) => apply((p) => updateTasks(p, getState().selection.filter((id) => !p.tasks.find((t) => t.id === id)?.summary), { manual })),
-  percent: (percent: number) => apply((p) => setPercent(p, getState().selection, percent)),
-  info: () => {
-    const sel = getState().selection;
-    if (sel.length) set({ dialog: { type: 'task', id: sel[0] } });
-  },
-  zoom: (d: 1 | -1) => {
-    const z = getState().zoom;
-    const i = ZOOMS.indexOf(z);
-    set({ zoom: ZOOMS[Math.min(Math.max(i + d, 0), ZOOMS.length - 1)] });
-  },
-  fit: () => {
-    const p = getState().project;
-    const days = projectFinish(p) - p.start + 30;
-    const want = (window.innerWidth - (getState().view === 'gantt' ? 780 : 230)) / days;
-    set({ zoom: [...ZOOMS].reverse().find((z) => z <= want) ?? ZOOMS[0] });
-  },
-};
 
 function Btn({ icon, label, onClick, disabled, active, big, title }: { icon: string; label: string; onClick: () => void; disabled?: boolean; active?: boolean; big?: boolean; title?: string }) {
   return (
@@ -131,6 +39,10 @@ function Ribbon() {
   const tab = app.ribbonTab;
   const sel = app.project.tasks.filter((t) => app.selection.includes(t.id));
   const allManual = sel.length > 0 && sel.every((t) => t.manual);
+  const allOff = sel.length > 0 && sel.every((t) => t.inactive);
+  const gewerke = [...new Set(app.project.tasks.map((t) => t.gewerk).filter(Boolean) as string[])];
+  const phases = [...new Set(app.project.tasks.map((t) => t.lph).filter((x) => x !== undefined) as number[])].sort();
+  const tableName = TABLES.find(([, c]) => c.map((x) => x.key).join() === app.columns.map((x) => x.key).join())?.[0] ?? '';
   return (
     <div className="ribbon">
       <div className="tabs">
@@ -174,12 +86,20 @@ function Ribbon() {
         )}
         {tab === 'Vorgang' && (
           <>
+            <Group title="Zwischenablage">
+              <Btn big icon="paste" label="Einfügen" title="Kopierte Vorgänge vor der markierten Zeile einfügen (⌘V)" disabled={!app.clipboard} onClick={actions.paste} />
+              <Stack>
+                <Btn icon="cut" label="Ausschneiden" title="Ausschneiden (⌘X)" disabled={!n} onClick={() => actions.copy(true)} />
+                <Btn icon="copy" label="Kopieren" title="Kopieren (⌘C)" disabled={!n} onClick={() => actions.copy()} />
+                <Btn icon="delete" label="Löschen" title="Vorgang löschen (Entf)" disabled={!n} onClick={actions.remove} />
+              </Stack>
+            </Group>
             <Group title="Einfügen">
               <Btn big icon="task" label="Vorgang" title="Vorgang einfügen (Einfg)" onClick={() => actions.insert('task')} />
               <Stack>
                 <Btn icon="milestone" label="Meilenstein" onClick={() => actions.insert('milestone')} />
                 <Btn icon="summary" label="Sammelvorgang" onClick={() => actions.insert('summary')} />
-                <Btn icon="delete" label="Löschen" title="Vorgang löschen (Entf)" disabled={!n} onClick={actions.remove} />
+                <Btn icon="recurring" label="Periodisch" title="Periodischer Vorgang, z. B. Baubesprechung jeden Dienstag" onClick={() => set({ dialog: { type: 'recurring' } })} />
               </Stack>
             </Group>
             <Group title="Gliederung">
@@ -211,6 +131,10 @@ function Ribbon() {
             </Group>
             <Group title="Eigenschaften">
               <Btn big icon="info" label="Informationen" title="Informationen zum Vorgang (Doppelklick)" disabled={!n} onClick={actions.info} />
+              <Stack>
+                <Btn icon="goto" label="Zum Vorgang" title="Diagramm zum markierten Vorgang scrollen" disabled={!n} onClick={() => actions.scrollTo()} />
+                <Btn icon="inactive" label={allOff ? 'Aktivieren' : 'Deaktivieren'} title="Inaktive Vorgänge bleiben im Plan, rechnen aber nicht mit" disabled={!n} active={allOff} onClick={() => actions.setInactive(!allOff)} />
+              </Stack>
             </Group>
           </>
         )}
@@ -250,6 +174,82 @@ function Ribbon() {
                 </select>
               </label>
             </Group>
+            <Group title="Daten">
+              <div className="rgrid">
+                <label className="rselect">
+                  <span>Filter</span>
+                  <select value={app.filter} onChange={(e) => set({ filter: e.target.value })}>
+                    {FILTERS.map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                    {gewerke.length > 0 && (
+                      <optgroup label="Gewerk">
+                        {gewerke.map((g) => (
+                          <option key={g} value={`gewerk:${g}`}>
+                            {g}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {phases.length > 0 && (
+                      <optgroup label="Leistungsphase">
+                        {phases.map((l) => (
+                          <option key={l} value={`lph:${l}`}>
+                            LPH {l}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </label>
+                <label className="rselect">
+                  <span>Gruppieren nach</span>
+                  <select value={app.group} onChange={(e) => set({ group: e.target.value as GroupBy, view: 'gantt' })}>
+                    {GROUPS.map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="rselect">
+                  <span>Tabelle</span>
+                  <select value={tableName} onChange={(e) => { const t = TABLES.find(([name]) => name === e.target.value); if (t) setColumns(t[1]); }}>
+                    {tableName === '' && <option value="">Eigene Spalten</option>}
+                    {TABLES.map(([name]) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="rselect">
+                  <span>Gliederung</span>
+                  <select value="" onChange={(e) => e.target.value !== '' && actions.outline(+e.target.value)}>
+                    <option value="">Ebene wählen …</option>
+                    <option value="0">Alle Teilvorgänge</option>
+                    {[1, 2, 3, 4, 5].map((l) => (
+                      <option key={l} value={l}>
+                        Ebene {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <Stack>
+                <label className="check small">
+                  <input type="checkbox" checked={app.projectSummary} onChange={(e) => set({ projectSummary: e.target.checked })} /> Projektsammelvorgang
+                </label>
+                <button className="rb" disabled={!app.sort} onClick={() => set({ sort: null })} title="Sortieren: Rechtsklick auf einen Spaltenkopf">
+                  Sortierung aufheben
+                </button>
+                <button className="rb" disabled={app.filter === 'all' && app.group === 'none'} onClick={() => set({ filter: 'all', group: 'none' })}>
+                  Filter und Gruppe aufheben
+                </button>
+              </Stack>
+            </Group>
             <Group title="Zoom">
               <Stack>
                 <Btn icon="zoomin" label="Vergrößern" disabled={app.zoom === ZOOMS[ZOOMS.length - 1]} onClick={() => actions.zoom(1)} />
@@ -279,6 +279,27 @@ export function App() {
   const app = useApp();
   const p = app.project;
   const [update, setUpdate] = useState<UpdateInfo>();
+  const [find, setFind] = useState('');
+
+  /** Selects the next task whose name, resources, Gewerk or notes contain the search text. */
+  const findNext = (dir: 1 | -1) => {
+    const q = find.trim().toLocaleLowerCase('de');
+    if (!q) return;
+    const tasks = p.tasks;
+    const from = tasks.findIndex((t) => t.id === app.selection[0]);
+    for (let k = 1; k <= tasks.length; k++) {
+      const t = tasks[(((from < 0 && dir === -1 ? 0 : from) + dir * k) % tasks.length + tasks.length) % tasks.length];
+      if ([t.name, t.resources, t.gewerk ?? '', t.bereich ?? '', t.notes].some((s) => s.toLocaleLowerCase('de').includes(q))) {
+        // a hit inside a collapsed summary or outside the filter has to become visible
+        if (app.filter !== 'all' || app.group !== 'none') set({ filter: 'all', group: 'none' });
+        actions.reveal(t.id);
+        set({ selection: [t.id], message: undefined });
+        actions.scrollTo(t.id);
+        return;
+      }
+    }
+    set({ message: `„${find.trim()}“ wurde nicht gefunden.` });
+  };
 
   useEffect(() => {
     checkForUpdate().then(setUpdate);
@@ -295,6 +316,7 @@ export function App() {
       if (!mod) return;
       const k = e.key.toLowerCase();
       if (k === 's') { e.preventDefault(); actions.save(e.shiftKey); }
+      else if (k === 'f') { e.preventDefault(); document.querySelector<HTMLInputElement>('.find')?.select(); }
       else if (k === 'o') { e.preventDefault(); actions.open(); }
       else if (inField) return;
       else if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
@@ -327,12 +349,26 @@ export function App() {
             {app.dirty ? ' · geändert' : ''}
           </span>
         </div>
+        <input
+          className="find"
+          type="search"
+          placeholder="Suchen (⌘F)"
+          value={find}
+          onChange={(e) => setFind(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') findNext(e.shiftKey ? -1 : 1);
+            if (e.key === 'Escape') e.currentTarget.blur();
+          }}
+        />
         <div className="brand">ProjectPlaner</div>
       </div>
       <Ribbon />
       <div className="main">{app.view === 'gantt' ? <GanttView /> : <LaneView />}</div>
       <div className="status">
         <span>{leaves.length} Vorgänge</span>
+        {app.filter !== 'all' && <span className="tag">Filter: {FILTERS.find(([k]) => k === app.filter)?.[1] ?? app.filter.replace(/^gewerk:/, '').replace(/^lph:/, 'LPH ')}</span>}
+        {app.group !== 'none' && <span className="tag">Gruppe: {GROUPS.find(([k]) => k === app.group)?.[1]}</span>}
+        {app.sort && <span className="tag">Sortiert</span>}
         <span>
           Projekt: {fmt(p.start)} – {fmt(projectFinish(p))}
         </span>
@@ -357,6 +393,9 @@ export function App() {
       {app.dialog?.type === 'task' && <TaskDialog key={app.dialog.id} id={app.dialog.id} />}
       {app.dialog?.type === 'project' && <ProjectDialog />}
       {app.dialog?.type === 'staende' && <StaendeDialog />}
+      {app.dialog?.type === 'recurring' && <RecurringDialog />}
+      {app.dialog?.type === 'link' && <LinkDialog key={`${app.dialog.pred}-${app.dialog.succ}`} pred={app.dialog.pred} succ={app.dialog.succ} />}
+      <ContextMenu />
     </div>
   );
 }

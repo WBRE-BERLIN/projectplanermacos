@@ -143,6 +143,11 @@ export function exportMspdi(p: Project): string {
     if (t.deadline !== undefined) tag('Deadline', endTime(t.deadline));
     tag('CalendarUID', -1);
     tag('Manual', t.manual ? 1 : 0);
+    tag('Active', t.inactive ? 0 : 1);
+    if (t.link) {
+      tag('Hyperlink', t.link);
+      tag('HyperlinkAddress', t.link);
+    }
     if (t.notes) tag('Notes', t.notes);
     for (const l of t.preds) {
       x.push(
@@ -269,6 +274,8 @@ export function importMspdi(xml: string): Project {
     t.deadline = dateOf(s.Deadline);
     t.actualStart = dateOf(s.ActualStart);
     t.notes = String(s.Notes ?? '');
+    if (String(s.Active) === '0') t.inactive = true;
+    if (s.HyperlinkAddress) t.link = String(s.HyperlinkAddress);
     t.resources = (assigned.get(String(s.UID)) ?? []).join('; ');
     for (const l of asArray<any>(s.PredecessorLink)) {
       const pred = +l.PredecessorUID;

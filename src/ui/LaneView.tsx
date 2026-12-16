@@ -6,6 +6,8 @@ import { parents } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
 import { LPH_COLORS, LPH_NAMES } from '../core/types';
 import { apply, getState, set, useApp, type LaneGroup } from '../store';
+import { taskMenu } from './actions';
+import { matches, successorSet } from './rows';
 import { makeScale, taskColor, textOn, TimeGrid, TimeHeader } from './timescale';
 import { useBarDrag } from './useBarDrag';
 
@@ -23,11 +25,12 @@ interface Group {
 }
 
 /** Sorts tasks into groups, and inside each group packs them side by side into as few lanes as possible. */
-function buildGroups(p: Project, by: LaneGroup, px: number): Group[] {
+function buildGroups(p: Project, by: LaneGroup, px: number, filter: string): Group[] {
   const par = parents(p.tasks);
+  const hasSucc = successorSet(p);
   const map = new Map<string, { label: string; color?: string; order: number; tasks: Task[] }>();
   p.tasks.forEach((t, i) => {
-    if (t.summary) return;
+    if (t.summary || (filter !== 'all' && !matches(t, filter, p, hasSucc))) return;
     let key: string;
     let label: string;
     let color: string | undefined;
@@ -95,7 +98,7 @@ export function LaneView() {
   const p = app.project;
   const cal = useMemo(() => getCal(p.calendar), [p.calendar]);
   const scale = useMemo(() => makeScale(p, app.zoom), [p, app.zoom]);
-  const groups = useMemo(() => buildGroups(p, app.laneGroup, app.zoom), [p, app.laneGroup, app.zoom]);
+  const groups = useMemo(() => buildGroups(p, app.laneGroup, app.zoom, app.filter), [p, app.laneGroup, app.zoom, app.filter]);
   const height = Math.max(groups.reduce((s, g) => s + g.height, 0), window.innerHeight);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -150,15 +153,20 @@ export function LaneView() {
                   const y = g.top + PAD + li * LANE_H;
                   const selected = app.selection.includes(t.id);
                   const crit = app.showCritical && t.critical;
-                  const dragging = drag?.id === t.id ? drag : null;
+                  const dragging = drag?.id === t.id && drag.mode !== 'link' ? drag : null;
                   const color = crit ? '#d64545' : taskColor(t, p, app.colorBy);
                   const tip = `${t.name}\n${fmt(t.start)} – ${fmt(t.finish)} · ${fmtDuration(t.duration)}${t.segments?.length ? `\nSegmente: ${t.segments.map((s) => `${s.name} (${s.duration}t)`).join(', ')}` : ''}`;
                   const open = () => set({ dialog: { type: 'task', id: t.id } });
+                  const menu = (e: React.MouseEvent) => {
+                    e.preventDefault();
+                    if (!getState().selection.includes(t.id)) set({ selection: [t.id] });
+                    set({ menu: { x: e.clientX, y: e.clientY, items: taskMenu() } });
+                  };
                   if (t.duration === 0) {
                     const cx = scale.x((t.msEnd ? t.start + 1 : t.start) + (dragging?.delta ?? 0));
                     const cy = y + (LANE_H - 4) / 2;
                     return (
-                      <g key={t.id} className={`bar milestone${crit ? ' crit' : ''}${selected ? ' selected' : ''}`} onPointerDown={(e) => begin(e, t.id, 'move')} onDoubleClick={open}>
+                      <g key={t.id} className={`bar milestone${crit ? ' crit' : ''}${selected ? ' selected' : ''}`} onPointerDown={(e) => begin(e, t.id, 'move')} onContextMenu={menu} onDoubleClick={open}>
                         <title>{tip}</title>
                         <path d={`M${cx},${cy - 9}l9,9l-9,9l-9,-9z`} />
                         <text x={cx + 13} y={cy + 4} className="bar-label">
@@ -196,7 +204,7 @@ export function LaneView() {
                   const maxChars = Math.floor((w - 12) / 6.4);
                   const label = t.name.length > maxChars ? (maxChars >= 3 ? `${t.name.slice(0, maxChars - 1)}…` : '') : t.name;
                   return (
-                    <g key={t.id} className={`bar lane-bar${selected ? ' selected' : ''}`} onDoubleClick={open}>
+                    <g key={t.id} className={`bar lane-bar${selected ? ' selected' : ''}${t.inactive ? ' inactive' : ''}`} onContextMenu={menu} onDoubleClick={open}>
                       <title>{tip}</title>
                       <rect x={x} y={y} width={w} height={h} rx={4} fill={color} className="bar-body" onPointerDown={(e) => begin(e, t.id, 'move')} />
                       {segs}

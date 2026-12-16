@@ -46,12 +46,20 @@ export interface Task {
   bereich?: string;
   segments?: Segment[];
   collapsed?: boolean;
+  /** Stays in the plan but takes no part in the calculation. */
+  inactive?: boolean;
+  /** Web address or file link. */
+  link?: string;
 
   // ---- computed by the scheduler ----
   summary?: boolean;
   critical?: boolean;
   /** Total slack in working days. */
   slack?: number;
+  /** Working days the task can slip without moving any successor. */
+  freeSlack?: number;
+  lateStart?: number;
+  lateFinish?: number;
   wbs?: string;
   /** Milestone sits at the end of its day (driven by a finish), not at the start. */
   msEnd?: boolean;

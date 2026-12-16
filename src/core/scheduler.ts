@@ -64,6 +64,17 @@ export function schedule(project: Project): Project {
 
   const dur = tasks.map((t, i) => (isSummary[i] ? 0 : leafDuration(t)));
 
+  // A task is out of the calculation when it or one of its summaries is inactive.
+  const off = tasks.map(() => false);
+  tasks.forEach((t, i) => {
+    off[i] = !!t.inactive || (par[i] >= 0 && off[par[i]]);
+  });
+  /** Children that count for a summary's dates; if none is active, all of them. */
+  const counted = children.map((c) => {
+    const active = c.filter((k) => !off[k]);
+    return active.length ? active : c;
+  });
+
   // A link to a summary applies to every leaf below it.
   let eff: Eff[] = [];
   tasks.forEach((t, i) => {
@@ -73,7 +84,9 @@ export function schedule(project: Project): Project {
     });
     for (const l of t.preds) {
       const p = indexOf.get(l.pred)!;
-      for (const leaf of leavesOf(i)) eff.push({ from: p, to: leaf, type: l.type, lag: l.lag });
+      // links from or to an inactive task do not count
+      if (off[p] || off[i]) continue;
+      for (const leaf of leavesOf(i)) if (!off[leaf]) eff.push({ from: p, to: leaf, type: l.type, lag: l.lag });
     }
   });
 
@@ -123,8 +136,8 @@ export function schedule(project: Project): Project {
   for (const i of order) {
     const t = tasks[i];
     if (isSummary[i]) {
-      s[i] = Math.min(...children[i].map((c) => s[c]));
-      e[i] = Math.max(...children[i].map((c) => e[c]));
+      s[i] = Math.min(...counted[i].map((c) => s[c]));
+      e[i] = Math.max(...counted[i].map((c) => e[c]));
       continue;
     }
     const d = dur[i];
@@ -166,7 +179,8 @@ export function schedule(project: Project): Project {
   }
 
   // ---- backward pass ----
-  const projEnd = n ? Math.max(...e) : projStart;
+  const activeEnds = e.filter((_, i) => !off[i]);
+  const projEnd = activeEnds.length ? Math.max(...activeEnds) : projStart;
   const ls = new Array<number>(n).fill(projEnd);
   const lf = new Array<number>(n).fill(projEnd);
   for (let k = order.length - 1; k >= 0; k--) {
@@ -190,6 +204,8 @@ export function schedule(project: Project): Project {
       if (t.constraint === 'FNLT') late = Math.min(late, cal.endAtOrBefore(cd));
       if (t.constraint === 'MSO' || t.constraint === 'MFO') late = Math.min(late, e[i]);
     }
+    // an inactive task has no say and no slack
+    if (off[i]) late = e[i];
     lf[i] = late;
     ls[i] = late - d;
   }
@@ -204,24 +220,39 @@ export function schedule(project: Project): Project {
   for (let k = 0; k < order.length; k++) {
     const i = order[k];
     if (isSummary[i]) {
-      s[i] = Math.min(...children[i].map((c) => s[c]));
-      e[i] = Math.max(...children[i].map((c) => e[c]));
+      s[i] = Math.min(...counted[i].map((c) => s[c]));
+      e[i] = Math.max(...counted[i].map((c) => e[c]));
     }
   }
 
   // ---- results ----
   const slack = new Array<number>(n).fill(0);
   const critical = new Array<boolean>(n).fill(false);
+  const freeSlack = new Array<number>(n).fill(0);
   for (let k = order.length - 1; k >= 0; k--) {
     const i = order[k];
     if (isSummary[i]) continue;
     slack[i] = ls[i] - s[i];
-    critical[i] = slack[i] <= 0 && tasks[i].percent < 100;
+    critical[i] = slack[i] <= 0 && tasks[i].percent < 100 && !off[i];
+    // free slack: room before the nearest successor has to move
+    let free = projEnd - e[i];
+    const gap = (l: Eff, own: boolean) => {
+      if (l.type === 'FS') free = Math.min(free, s[l.to] - l.lag - e[i]);
+      else if (l.type === 'FF') free = Math.min(free, e[l.to] - l.lag - e[i]);
+      else if (own && l.type === 'SS') free = Math.min(free, s[l.to] - l.lag - s[i]);
+      else if (own && l.type === 'SF') free = Math.min(free, e[l.to] - l.lag - s[i]);
+    };
+    for (const l of outgoing[i]) gap(l, true);
+    for (let p = par[i]; p >= 0; p = par[p]) for (const l of outgoing[p]) gap(l, false);
+    freeSlack[i] = off[i] ? 0 : Math.max(0, Math.min(free, slack[i]));
   }
   for (const i of order) {
     if (!isSummary[i]) continue;
-    slack[i] = Math.min(...children[i].map((c) => slack[c]));
+    slack[i] = Math.min(...counted[i].map((c) => slack[c]));
+    freeSlack[i] = Math.min(...counted[i].map((c) => freeSlack[c]));
     critical[i] = children[i].some((c) => critical[c]);
+    ls[i] = Math.min(...counted[i].map((c) => ls[c]));
+    lf[i] = Math.max(...counted[i].map((c) => lf[c]));
   }
 
   const counters: number[] = [];
@@ -232,7 +263,10 @@ export function schedule(project: Project): Project {
     t.wbs = counters.join('.');
     t.summary = isSummary[i];
     t.slack = slack[i];
+    t.freeSlack = freeSlack[i];
     t.critical = critical[i];
+    t.lateStart = cal.dayOf(ls[i]);
+    t.lateFinish = lf[i] > ls[i] ? cal.dayOf(lf[i] - 1) : t.lateStart;
     t.start = cal.dayOf(s[i]);
     if (isSummary[i]) {
       t.duration = e[i] - s[i];

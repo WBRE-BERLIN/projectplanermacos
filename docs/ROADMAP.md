@@ -13,7 +13,7 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 | Nr. | Codename | Meilenstein | Ergebnis | Stand |
 |---|---|---|---|---|
 | M0 | Moabit | Grundgerüst | Pläne anlegen, rechnen, als Gantt und in Bahnen sehen, mit MS Project austauschen | ✅ |
-| M1 | Wedding | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ◐ |
+| M1 | Wedding | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ◐ (Version 0.3) |
 | M2 | Kreuzberg | Drucken und PDF | Ein Plan lässt sich an Bauherr und Firmen herausgeben | ☐ |
 | M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ |
 | M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ◐ |
@@ -67,35 +67,35 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 Ziel: Die tägliche Arbeit in der Vorgangstabelle fühlt sich an wie in MS Project.
 
 **Bearbeiten**
-- ☐ Kopieren, Ausschneiden, Einfügen von Zellen und ganzen Vorgängen (auch aus und nach Excel)
-- ☐ Ausfüllen nach unten (Ziehpunkt, ⌘D)
+- ✅ Kopieren, Ausschneiden, Einfügen von ganzen Vorgängen; Text aus Excel in Zellen einfügen, Zeilen nach Excel kopieren
+- ◐ Ausfüllen nach unten (⌘D vorhanden; Ziehpunkt offen)
 - ☐ Zeilen mit der Maus verschieben
 - ☐ Mehrere Zellen markieren und gemeinsam ändern
-- ☐ Suchen und Ersetzen, „Gehe zu“ Vorgangsnummer oder Datum
-- ☐ Kontextmenü (Rechtsklick) in Tabelle und Diagramm
-- ☐ Zum Vorgang scrollen (Diagramm springt zum Balken)
-- ◐ Tastenkürzel wie MS Project (vorhanden: Einfg, Entf, F2, Alt+Umschalt+Pfeil, ⌘F2)
+- ◐ Suchen (⌘F, Eingabe springt zum nächsten Treffer); offen: Ersetzen, „Gehe zu“ Vorgangsnummer oder Datum
+- ✅ Kontextmenü (Rechtsklick) in Tabelle, Diagramm und Bahnenansicht
+- ✅ Zum Vorgang scrollen (Diagramm springt zum Balken)
+- ◐ Tastenkürzel wie MS Project (vorhanden: Einfg, Entf, F2, Alt+Umschalt+Pfeil, ⌘F2, ⌘C/X/V, ⌘D, ⌘A, ⌘F)
 
 **Spalten**
-- ☐ Spalten einfügen, ausblenden, verschieben, Breite ändern, umbenennen
-- ☐ Weitere Felder: PSP-Code, Gliederungsnummer, Nachfolger, Gesamtpuffer, freier Puffer, frühester/spätester Anfang und Ende, Einschränkung, Stichtag, Priorität, Erstellt am
+- ◐ Spalten einfügen, ausblenden, verschieben, Breite ändern (Rechtsklick auf den Spaltenkopf); offen: umbenennen, mit der Maus verschieben
+- ◐ Weitere Felder: PSP-Code, Gliederungsebene, Nachfolger, Gesamtpuffer, freier Puffer, spätester Anfang und Ende, Einschränkung, Stichtag, Bereich, Notizen, Abweichung zum Terminstand; offen: Priorität, Erstellt am
 - ☐ Benutzerdefinierte Felder (Text, Zahl, Datum, Kennzeichen, Auswahlliste, Ampel)
-- ☐ Tabellen umschalten (Eingabe, Berechnete Termine, Überwachung, Abweichung, Kosten, Arbeit) und eigene speichern
+- ◐ Tabellen umschalten (Eingabe, Bau, Berechnete Termine, Überwachung, Einschränkungen); offen: eigene Tabellen speichern, Kosten und Arbeit (mit M8)
 
 **Ordnen**
-- ☐ Filter (vordefiniert und eigene), AutoFilter in den Spaltenköpfen
-- ☐ Gruppieren (z. B. nach Gewerk, Leistungsphase, Ressource, kritisch)
-- ☐ Sortieren
+- ◐ Filter vordefiniert (kritisch, Meilensteine, Sammelvorgänge, offen, verspätet, je Gewerk und Leistungsphase u. a.); offen: eigene Filter, AutoFilter in den Spaltenköpfen
+- ✅ Gruppieren (nach Gewerk, Leistungsphase, Bereich, Ressource, kritisch, Fortschritt)
+- ✅ Sortieren nach jeder Spalte (Rechtsklick auf den Spaltenkopf)
 - ☐ Hervorheben statt filtern
-- ☐ Gliederungsebene 1–9 anzeigen, alle Teilvorgänge ein-/ausblenden
-- ☐ Projektsammelvorgang (Zeile 0)
+- ✅ Gliederungsebene 1–9 anzeigen, alle Teilvorgänge ein-/ausblenden
+- ✅ Projektsammelvorgang (Zeile 0)
 
 **Vorgänge**
-- ☐ Periodische Vorgänge (z. B. Baubesprechung jeden Dienstag)
+- ✅ Periodische Vorgänge (z. B. Baubesprechung jeden Dienstag)
 - ☐ Vorgang unterbrechen (Unterbrechung im Balken)
-- ☐ Vorgang deaktivieren (bleibt sichtbar, rechnet nicht mit)
-- ☐ Hyperlinks und Dateianhänge am Vorgang
-- ☐ Verknüpfen durch Ziehen von Balken zu Balken; Verknüpfung per Doppelklick auf den Pfeil bearbeiten
+- ✅ Vorgang deaktivieren (bleibt sichtbar, rechnet nicht mit)
+- ◐ Hyperlink oder Dateipfad am Vorgang, öffnet per Klick; offen: mehrere Anhänge
+- ✅ Verknüpfen durch Ziehen von Balken zu Balken; Verknüpfung per Doppelklick auf den Pfeil bearbeiten
 - ☐ Vorgänger und Nachfolger im Dialog als Tabelle
 
 🏁 **Meilenstein M1 „Wedding“:** Ein Plan mit 500 Vorgängen lässt sich ohne Maus-Umwege so schnell bearbeiten wie in MS Project.

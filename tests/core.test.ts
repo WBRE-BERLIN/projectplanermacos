@@ -216,3 +216,42 @@ describe('progress', () => {
     expect(fmt(p.tasks[1].start)).toBe('Mo 15.06.26');
   });
 });
+
+describe('table features', () => {
+  it('leaves inactive tasks out of the calculation', () => {
+    let p = proj([
+      { name: 'A', duration: 5 },
+      { name: 'B', duration: 20, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+      { name: 'C', duration: 5, preds: [{ pred: 2, type: 'FS', lag: 0 }] },
+    ], day(2026, 6, 1));
+    expect(fmt(p.tasks[2].start)).toBe('Mo 06.07.26');
+    p = updateTask(p, 2, { inactive: true });
+    expect(fmt(p.tasks[2].start)).toBe('Mo 01.06.26');
+    expect(p.tasks[1].critical).toBe(false);
+  });
+  it('computes free slack and late dates', () => {
+    const p = proj([
+      { name: 'A', duration: 10 },
+      { name: 'B', duration: 4 },
+      { name: 'C', duration: 2, preds: [{ pred: 2, type: 'FS', lag: 0 }] },
+      { name: 'End', duration: 0, preds: [{ pred: 1, type: 'FS', lag: 0 }, { pred: 3, type: 'FS', lag: 0 }] },
+    ], day(2026, 6, 1));
+    expect(p.tasks[1].slack).toBe(4);
+    expect(p.tasks[1].freeSlack).toBe(0);
+    expect(p.tasks[2].freeSlack).toBe(4);
+    expect(fmt(p.tasks[2].lateFinish!)).toBe('Fr 12.06.26');
+  });
+  it('pastes copies with their links and adds recurring tasks', async () => {
+    const { pasteTasks, withSubtrees, addRecurring, formatSuccs, showOutlineLevel } = await import('../src/core/ops');
+    let p = proj([{ name: 'S' }, { name: 'A', level: 2 }, { name: 'B', level: 2, preds: [{ pred: 2, type: 'FS', lag: 0 }] }]);
+    const r = pasteTasks(p, 3, withSubtrees(p, [1]));
+    p = r.project;
+    expect(p.tasks.map((t) => t.name)).toEqual(['S', 'A', 'B', 'S', 'A', 'B']);
+    expect(p.tasks[5].preds).toEqual([{ pred: p.tasks[4].id, type: 'FS', lag: 0 }]);
+    expect(formatSuccs(p.tasks[1], p.tasks)).toBe('3');
+    expect(showOutlineLevel(p, 1).tasks[0].collapsed).toBe(true);
+    const q = addRecurring(p, 0, 'Baubesprechung', 1, [day(2026, 12, 15), day(2026, 12, 22)]).project;
+    expect(q.tasks[0].summary).toBe(true);
+    expect(fmt(q.tasks[2].start)).toBe('Di 22.12.26');
+  });
+});

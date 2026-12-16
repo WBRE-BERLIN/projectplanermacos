@@ -205,3 +205,43 @@ table.list .actions button { padding: 3px 8px; font-size: 12px; }
 
 .mac-app .titlebar { padding-left: 84px; }
 .ind.run { color: var(--accent); }
+
+/* ---------- M1: table features ---------- */
+.gh { position: relative; }
+.gh-title { overflow: hidden; text-overflow: ellipsis; }
+.col-resize { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 1; }
+.col-resize:hover { background: #b9dcc8; }
+.gr.group-row { background: #eef1f5; }
+.group-label { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: default; }
+.gr.project-row { background: #f3f7f4; }
+.gr.inactive .gc:not(.rowhead) { color: #a3a9b3; }
+.gr.inactive .namecell .name-text { text-decoration: line-through; }
+.ind.off { color: #9aa1ad; }
+.ind.url { color: #2563eb; cursor: pointer; font-weight: 700; }
+.group-band { fill: #eef1f5; }
+.project-bar path { fill: #1f7a4d; }
+.bar.inactive .bar-body { fill: #d7dae0 !important; stroke: #b5bbc6; }
+.bar.inactive path { fill: #c5cad2; }
+.link.inactive { opacity: 0.3; }
+.links { pointer-events: auto; }
+.link .hit { stroke: transparent !important; stroke-width: 9; pointer-events: stroke; cursor: pointer; }
+.link:hover path:not(.hit) { stroke: var(--accent); stroke-width: 2; }
+.link-drag { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 3; }
+.link-target { fill: rgba(31, 122, 77, 0.16); }
+.menu-layer { position: fixed; inset: 0; z-index: 80; }
+.menu { position: fixed; min-width: 210px; max-height: 80vh; overflow-y: auto; background: #fff; border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.2); padding: 4px; }
+.menu button { display: flex; justify-content: space-between; gap: 24px; width: 100%; border: 0; background: none; text-align: left; padding: 5px 10px; border-radius: 5px; white-space: nowrap; }
+.menu button:hover:not(:disabled) { background: var(--accent-soft); }
+.menu-hint { color: var(--muted); font-size: 11.5px; }
+.menu-sep { height: 1px; background: var(--line); margin: 4px 6px; }
+.rgrid { display: grid; grid-template-columns: auto auto; gap: 2px 4px; }
+.rgrid .rselect { flex-direction: row; align-items: center; gap: 6px; margin: 0 2px; }
+.rgrid .rselect span { width: 86px; text-align: right; }
+.rgrid .rselect select { width: 170px; padding: 1px 4px; height: 22px; }
+.check.small { font-size: 12px; height: 22px; padding: 0 7px; white-space: nowrap; }
+.find { width: 170px; height: 24px; border: 0; border-radius: 6px; padding: 0 9px; background: rgba(255, 255, 255, 0.18); color: #fff; outline: none; }
+.find::placeholder { color: rgba(255, 255, 255, 0.7); }
+.find:focus { background: #fff; color: var(--text); }
+
+/* the row number stays in place when the table scrolls sideways, as in MS Project */
+.gc.rowhead, .grid-head > .gh:first-child { position: sticky; left: 0; z-index: 2; background: #f7f8fa; }

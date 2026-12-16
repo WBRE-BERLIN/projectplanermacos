@@ -2,9 +2,19 @@ import { useRef, useState } from 'react';
 
 export interface BarDrag {
   id: number;
-  mode: 'move' | 'resize';
+  /** move the bar, change its length, or (dragging up or down) link it to another task */
+  mode: 'move' | 'resize' | 'link';
   /** Whole days moved so far. */
   delta: number;
+  /** Pointer position in the window, for the link line. */
+  x: number;
+  y: number;
+}
+
+interface Options {
+  draggable?: boolean;
+  /** Dragging mostly up or down starts a link instead of a move. */
+  linkable?: boolean;
 }
 
 /**
@@ -15,17 +25,23 @@ export function useBarDrag(px: number, onDrop: (d: BarDrag) => void, onClick: (i
   const [drag, setDrag] = useState<BarDrag | null>(null);
   const latest = useRef<BarDrag | null>(null);
 
-  const begin = (e: React.PointerEvent, id: number, mode: 'move' | 'resize', draggable = true) => {
+  const begin = (e: React.PointerEvent, id: number, mode: 'move' | 'resize', options: Options = {}) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    const { draggable = true, linkable = false } = options;
     const x0 = e.clientX;
+    const y0 = e.clientY;
     let moved = false;
+    let current: BarDrag['mode'] = mode;
     const onMove = (ev: PointerEvent) => {
-      if (!draggable) return;
       const dx = ev.clientX - x0;
-      if (!moved && Math.abs(dx) < 4) return;
-      moved = true;
-      latest.current = { id, mode, delta: Math.round(dx / px) };
+      const dy = ev.clientY - y0;
+      if (!moved) {
+        if (linkable && mode === 'move' && Math.abs(dy) > 7 && Math.abs(dy) > Math.abs(dx)) current = 'link';
+        else if (!draggable || Math.abs(dx) < 4) return;
+        moved = true;
+      }
+      latest.current = { id, mode: current, delta: Math.round(dx / px), x: ev.clientX, y: ev.clientY };
       setDrag(latest.current);
     };
     const onUp = (ev: PointerEvent) => {
@@ -35,7 +51,7 @@ export function useBarDrag(px: number, onDrop: (d: BarDrag) => void, onClick: (i
       latest.current = null;
       setDrag(null);
       if (!moved) onClick(id, ev);
-      else if (d && d.delta !== 0) onDrop(d);
+      else if (d && (d.mode === 'link' || d.delta !== 0)) onDrop(d);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);

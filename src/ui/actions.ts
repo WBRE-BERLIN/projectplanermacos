@@ -1,0 +1,188 @@
+import { exportMspdi, importMspdi } from '../core/mspdi';
+import {
+  addLink, deleteTasks, deserialize, indent, insertTask, linkTasks, moveTask, pasteTasks, serialize, setPercent,
+  showOutlineLevel, unlinkTasks, updateTasks, withSubtrees,
+} from '../core/ops';
+import { projectFinish } from '../core/scheduler';
+import { hoaiTemplate } from '../core/templates';
+import { isTauri, openAnyProject, openMsProject, saveText } from '../files';
+import { apply, getState, load, newBlank, set, ZOOMS, type MenuItem } from '../store';
+
+function confirmDiscard(): boolean {
+  return !getState().dirty || window.confirm('Ungespeicherte Änderungen verwerfen?');
+}
+
+async function guard(fn: () => Promise<void>) {
+  try {
+    await fn();
+  } catch (e) {
+    set({ message: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+export const actions = {
+  newBlank: () => confirmDiscard() && newBlank(),
+  newTemplate: () => confirmDiscard() && load(hoaiTemplate(), 'Unbenannt'),
+  open: () =>
+    guard(async () => {
+      if (!confirmDiscard()) return;
+      set({ message: undefined });
+      const f = await openAnyProject();
+      if (!f) return;
+      const name = f.name.replace(/\.(wbplan|xml|mpp|mpt)$/i, '');
+      if (f.kind === 'wbplan') load(deserialize(f.text), name, f.path);
+      else load(importMspdi(f.text), name);
+    }),
+  save: (as = false) =>
+    guard(async () => {
+      const s = getState();
+      const r = await saveText(serialize(s.project), s.fileName === 'Unbenannt' ? s.project.name : s.fileName, 'ProjectPlaner', 'wbplan', as ? undefined : s.filePath);
+      if (r) set({ dirty: false, fileName: r.name.replace(/\.wbplan$/i, ''), filePath: r.path, message: undefined });
+    }),
+  importXml: () =>
+    guard(async () => {
+      if (!confirmDiscard()) return;
+      set({ message: undefined });
+      const f = await openMsProject();
+      if (f) load(importMspdi(f.xml), f.name.replace(/\.(xml|mpp|mpt)$/i, ''));
+    }),
+  exportXml: () =>
+    guard(async () => {
+      const s = getState();
+      await saveText(exportMspdi(s.project), s.project.name, 'MS Project XML', 'xml');
+    }),
+  insert: (kind: 'task' | 'milestone' | 'summary') => {
+    const s = getState();
+    const sel = s.selection[0];
+    const at = sel === undefined ? s.project.tasks.length : s.project.tasks.findIndex((t) => t.id === sel);
+    let newId = 0;
+    apply((p) => {
+      if (kind === 'summary') {
+        // a summary with one task below it, as MS Project does
+        const a = insertTask(p, at, { name: 'Neuer Sammelvorgang' });
+        const level = a.project.tasks[at].level;
+        const b = insertTask(a.project, at + 1, { name: 'Neuer Vorgang', level: level + 1 });
+        newId = a.id;
+        return b.project;
+      }
+      const r = insertTask(p, at, kind === 'milestone' ? { name: 'Neuer Meilenstein', duration: 0 } : { name: 'Neuer Vorgang' });
+      newId = r.id;
+      return r.project;
+    });
+    set({ selection: [newId] });
+  },
+  remove: () => {
+    const sel = getState().selection;
+    if (sel.length) apply((p) => deleteTasks(p, sel), { selection: [] });
+  },
+  indent: (d: 1 | -1) => apply((p) => indent(p, getState().selection, d)),
+  move: (d: 1 | -1) => {
+    const sel = getState().selection;
+    if (sel.length === 1) apply((p) => moveTask(p, sel[0], d));
+  },
+  link: () => apply((p) => linkTasks(p, getState().selection)),
+  unlink: () => apply((p) => unlinkTasks(p, getState().selection)),
+  manual: (manual: boolean) => apply((p) => updateTasks(p, getState().selection.filter((id) => !p.tasks.find((t) => t.id === id)?.summary), { manual })),
+  percent: (percent: number) => apply((p) => setPercent(p, getState().selection, percent)),
+  setInactive: (inactive: boolean) => apply((p) => updateTasks(p, getState().selection, { inactive: inactive || undefined })),
+  outline: (level: number) => apply((p) => showOutlineLevel(p, level)),
+  /** Opens collapsed summaries above a task so that its row is visible. */
+  reveal: (id: number) => {
+    const p = getState().project;
+    const i = p.tasks.findIndex((t) => t.id === id);
+    const open: number[] = [];
+    let level = p.tasks[i]?.level ?? 0;
+    for (let k = i - 1; k >= 0 && level > 1; k--) {
+      if (p.tasks[k].level < level) {
+        level = p.tasks[k].level;
+        if (p.tasks[k].collapsed) open.push(p.tasks[k].id);
+      }
+    }
+    if (open.length) apply((proj) => updateTasks(proj, open, { collapsed: false }));
+  },
+  scrollTo: (id?: number) => {
+    const target = id ?? getState().selection[0];
+    if (target !== undefined) set({ scrollTo: { id: target, n: (getState().scrollTo?.n ?? 0) + 1 } });
+  },
+  /** Copies the selected tasks (with everything below them) inside the app. */
+  copy: (cut = false, viaEvent = false): string => {
+    const s = getState();
+    const tasks = withSubtrees(s.project, s.selection);
+    if (!tasks.length) return '';
+    const text = tasks.map((t) => t.name).join('\n');
+    set({ clipboard: { tasks, text } });
+    // from the ribbon or the menu there is no copy event; the system clipboard gets the names if it allows it
+    if (!viaEvent) navigator.clipboard?.writeText(text).catch(() => undefined);
+    if (cut) apply((p) => deleteTasks(p, s.selection), { selection: [] });
+    return text;
+  },
+  paste: () => {
+    const s = getState();
+    if (!s.clipboard) return;
+    const sel = s.selection[0];
+    const at = sel === undefined ? s.project.tasks.length : s.project.tasks.findIndex((t) => t.id === sel);
+    let ids: number[] = [];
+    apply((p) => {
+      const r = pasteTasks(p, at, s.clipboard!.tasks);
+      ids = r.ids;
+      return r.project;
+    });
+    set({ selection: ids });
+  },
+  link2: (pred: number, succ: number) => apply((p) => addLink(p, pred, succ)),
+  /** Opens a task's hyperlink in the browser or, for a file path, in its program. */
+  openLink: (link: string) =>
+    guard(async () => {
+      const web = /^(https?:|mailto:)/i.test(link) ? link : /^[\w-]+(\.[\w-]+)+(\/|$)/.test(link) ? `https://${link}` : undefined;
+      if (!isTauri) {
+        if (web) window.open(web, '_blank', 'noopener');
+        else throw new Error('Dateiverknüpfungen lassen sich nur in der Desktop-App öffnen.');
+        return;
+      }
+      const opener = await import('@tauri-apps/plugin-opener');
+      if (web) await opener.openUrl(web);
+      else await opener.openPath(link);
+    }),
+  info: () => {
+    const sel = getState().selection;
+    if (sel.length) set({ dialog: { type: 'task', id: sel[0] } });
+  },
+  zoom: (d: 1 | -1) => {
+    const z = getState().zoom;
+    const i = ZOOMS.indexOf(z);
+    set({ zoom: ZOOMS[Math.min(Math.max(i + d, 0), ZOOMS.length - 1)] });
+  },
+  fit: () => {
+    const p = getState().project;
+    const days = projectFinish(p) - p.start + 30;
+    const want = (window.innerWidth - (getState().view === 'gantt' ? 780 : 230)) / days;
+    set({ zoom: [...ZOOMS].reverse().find((z) => z <= want) ?? ZOOMS[0] });
+  },
+};
+
+/** The right-click menu of a task, in the table and on its bar. */
+export function taskMenu(): MenuItem[] {
+  const s = getState();
+  const n = s.selection.length;
+  const sel = s.project.tasks.filter((t) => s.selection.includes(t.id));
+  const allOff = n > 0 && sel.every((t) => t.inactive);
+  return [
+    { label: 'Ausschneiden', hint: '⌘X', disabled: !n, run: () => actions.copy(true) },
+    { label: 'Kopieren', hint: '⌘C', disabled: !n, run: () => actions.copy() },
+    { label: 'Einfügen', hint: '⌘V', disabled: !s.clipboard, run: actions.paste },
+    {},
+    { label: 'Vorgang einfügen', hint: 'Einfg', run: () => actions.insert('task') },
+    { label: 'Meilenstein einfügen', run: () => actions.insert('milestone') },
+    { label: 'Periodischen Vorgang einfügen …', run: () => set({ dialog: { type: 'recurring' } }) },
+    { label: 'Löschen', hint: 'Entf', disabled: !n, run: actions.remove },
+    {},
+    { label: 'Tiefer stufen', disabled: !n, run: () => actions.indent(1) },
+    { label: 'Höher stufen', disabled: !n, run: () => actions.indent(-1) },
+    { label: 'Verknüpfen', hint: '⌘F2', disabled: n < 2, run: actions.link },
+    { label: 'Verknüpfung aufheben', disabled: !n, run: actions.unlink },
+    {},
+    { label: allOff ? 'Aktivieren' : 'Deaktivieren', disabled: !n, run: () => actions.setInactive(!allOff) },
+    { label: 'Zum Vorgang scrollen', disabled: !n, run: () => actions.scrollTo() },
+    { label: 'Informationen …', disabled: !n, run: actions.info },
+  ];
+}

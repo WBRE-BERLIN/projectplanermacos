@@ -347,3 +347,89 @@ export function deserialize(text: string): Project {
 }
 
 export { day };
+
+// ---------- outline, clipboard, recurring tasks ----------
+
+/** Shows the outline down to `level`; deeper summaries are collapsed. 0 = everything. */
+export function showOutlineLevel(p: Project, level: number): Project {
+  return withTasks(
+    p,
+    p.tasks.map((t) => ({ ...t, collapsed: level > 0 && t.level >= level })),
+  );
+}
+
+/** The selected tasks with everything below them, in plan order. */
+export function withSubtrees(p: Project, ids: number[]): Task[] {
+  const out: Task[] = [];
+  const seen = new Set<number>();
+  p.tasks.forEach((t, i) => {
+    if (!ids.includes(t.id)) return;
+    for (let k = i; k < subtreeEnd(p.tasks, i); k++) {
+      if (!seen.has(p.tasks[k].id)) {
+        seen.add(p.tasks[k].id);
+        out.push(p.tasks[k]);
+      }
+    }
+  });
+  return out;
+}
+
+/**
+ * Inserts copies of `tasks` before row `index`. Links among the copies are kept;
+ * links to tasks outside are kept as long as those tasks exist.
+ */
+export function pasteTasks(p: Project, index: number, tasks: Task[]): { project: Project; ids: number[] } {
+  if (!tasks.length) return { project: p, ids: [] };
+  const at = Math.min(Math.max(index, 0), p.tasks.length);
+  const targetLevel = p.tasks[at]?.level ?? p.tasks[at - 1]?.level ?? 1;
+  const shift = targetLevel - Math.min(...tasks.map((t) => t.level));
+  const newId = new Map<number, number>();
+  tasks.forEach((t, i) => newId.set(t.id, p.nextId + i));
+  const exists = new Set(p.tasks.map((t) => t.id));
+  const copies = tasks.map((t) => ({
+    ...t,
+    id: newId.get(t.id)!,
+    level: t.level + shift,
+    segments: t.segments?.map((s) => ({ ...s })),
+    preds: t.preds.filter((l) => newId.has(l.pred) || exists.has(l.pred)).map((l) => ({ ...l, pred: newId.get(l.pred) ?? l.pred })),
+  }));
+  const all = [...p.tasks.slice(0, at), ...copies, ...p.tasks.slice(at)];
+  return { project: withTasks(p, all, { nextId: p.nextId + tasks.length }), ids: copies.map((t) => t.id) };
+}
+
+/** A summary with one task per date, each pinned to its day ("periodischer Vorgang"). */
+export function addRecurring(p: Project, index: number, name: string, duration: number, dates: number[]): { project: Project; id: number } {
+  const at = Math.min(Math.max(index, 0), p.tasks.length);
+  const level = p.tasks[at]?.level ?? p.tasks[at - 1]?.level ?? 1;
+  const head = { ...blankTask(p.nextId, level, p.start), name };
+  const items = dates.map((d, i) => ({
+    ...blankTask(p.nextId + 1 + i, level + 1, d),
+    name: `${name} ${i + 1}`,
+    duration,
+    constraint: 'SNET' as const,
+    constraintDate: d,
+  }));
+  const tasks = [...p.tasks.slice(0, at), head, ...items, ...p.tasks.slice(at)];
+  return { project: withTasks(p, tasks, { nextId: p.nextId + 1 + items.length }), id: head.id };
+}
+
+/** Changes or removes one link. */
+export function setLink(p: Project, succId: number, predId: number, patch: Partial<Link> | null): Project {
+  const t = p.tasks.find((x) => x.id === succId);
+  if (!t) return p;
+  const preds = patch === null ? t.preds.filter((l) => l.pred !== predId) : t.preds.map((l) => (l.pred === predId ? { ...l, ...patch } : l));
+  return updateTask(p, succId, { preds });
+}
+
+/** Row numbers of the tasks that follow this one, MS Project style. */
+export function formatSuccs(task: Task, tasks: Task[]): string {
+  const out: string[] = [];
+  tasks.forEach((t, i) => {
+    const l = t.preds.find((x) => x.pred === task.id);
+    if (!l) return;
+    const type = l.type === 'FS' && !l.lag ? '' : LINK_DE[l.type];
+    const lag = l.lag ? `${l.lag > 0 ? '+' : '-'}${Math.abs(l.lag)}t` : '';
+    out.push(`${i + 1}${type}${lag}`);
+  });
+  return out.join(';');
+}

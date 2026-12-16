@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { BUNDESLAENDER, holidays } from '../core/calendar';
-import { fmt, fromIso, toIso, ymd } from '../core/dates';
-import { addTerminstand, deleteTerminstand, formatPreds, parsePreds, restoreTerminstand, updateTask } from '../core/ops';
+import { BUNDESLAENDER, getCal, holidays } from '../core/calendar';
+import { day, fmt, fromIso, toIso, ymd } from '../core/dates';
+import { addRecurring, addTerminstand, deleteTerminstand, formatPreds, parsePreds, restoreTerminstand, setLink, updateTask } from '../core/ops';
 import { schedule } from '../core/scheduler';
-import type { ConstraintType, Segment, Task } from '../core/types';
-import { CONSTRAINT_DE, LPH_NAMES } from '../core/types';
+import type { ConstraintType, LinkType, Segment, Task } from '../core/types';
+import { CONSTRAINT_DE, LINK_DE, LPH_NAMES } from '../core/types';
 import { apply, set, useApp } from '../store';
 
 function Modal({ title, children, onClose, footer, wide }: { title: string; children: React.ReactNode; onClose: () => void; footer: React.ReactNode; wide?: boolean }) {
@@ -75,6 +75,8 @@ export function TaskDialog({ id }: { id: number }) {
           gewerk: t.gewerk || undefined,
           bereich: t.bereich || undefined,
           segments: segments.length ? segments : undefined,
+          inactive: t.inactive || undefined,
+          link: t.link?.trim() || undefined,
           preds: links,
         });
         if (t.gewerk && !next.gewerke.some((g) => g.name === t.gewerk)) next = { ...next, gewerke: [...next.gewerke, { name: t.gewerk, color: '#4f7fd9' }] };
@@ -201,6 +203,12 @@ export function TaskDialog({ id }: { id: number }) {
           </div>
         )}
 
+        <Field label="Hyperlink (Webadresse oder Dateipfad)" span={3}>
+          <input value={t.link ?? ''} onChange={(e) => up({ link: e.target.value })} />
+        </Field>
+        <label className="check" style={{ alignSelf: 'end', paddingBottom: 6 }} title="Bleibt im Plan sichtbar, rechnet aber nicht mit">
+          <input type="checkbox" checked={!!t.inactive} onChange={(e) => up({ inactive: e.target.checked })} /> Inaktiv
+        </label>
         <Field label="Notizen" span={4}>
           <textarea rows={3} value={t.notes} onChange={(e) => up({ notes: e.target.value })} />
         </Field>
@@ -331,6 +339,186 @@ export function StaendeDialog() {
           </tbody>
         </table>
       )}
+    </Modal>
+  );
+}
+
+const LINK_NAMES: Record<LinkType, string> = {
+  FS: 'Ende-Anfang (EA)',
+  SS: 'Anfang-Anfang (AA)',
+  FF: 'Ende-Ende (EE)',
+  SF: 'Anfang-Ende (AE)',
+};
+
+/** "Anordnungsbeziehung": type and lag of one link, or remove it. */
+export function LinkDialog({ pred, succ }: { pred: number; succ: number }) {
+  const p = useApp().project;
+  const from = p.tasks.find((t) => t.id === pred);
+  const to = p.tasks.find((t) => t.id === succ);
+  const link = to?.preds.find((l) => l.pred === pred);
+  const [type, setType] = useState<LinkType>(link?.type ?? 'FS');
+  const [lag, setLag] = useState(link?.lag ?? 0);
+  const close = () => set({ dialog: null });
+  if (!from || !to || !link) return null;
+  return (
+    <Modal
+      title="Anordnungsbeziehung"
+      onClose={close}
+      footer={
+        <>
+          <button style={{ marginRight: 'auto' }} onClick={() => apply((proj) => setLink(proj, succ, pred, null), { dialog: null })}>
+            Löschen
+          </button>
+          <button onClick={close}>Abbrechen</button>
+          <button className="primary" onClick={() => apply((proj) => setLink(proj, succ, pred, { type, lag }), { dialog: null })}>
+            OK
+          </button>
+        </>
+      }
+    >
+      <p className="hint">
+        Von: <b>{from.name}</b>
+        <br />
+        Nach: <b>{to.name}</b>
+      </p>
+      <div className="form two">
+        <Field label="Art">
+          <select autoFocus value={type} onChange={(e) => setType(e.target.value as LinkType)}>
+            {(Object.keys(LINK_DE) as LinkType[]).map((k) => (
+              <option key={k} value={k}>
+                {LINK_NAMES[k]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Zeitabstand (Arbeitstage, negativ = Überlappung)">
+          <input type="number" value={lag} onChange={(e) => setLag(Math.round(+e.target.value) || 0)} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+
+/** Dates of a recurring task. A date on a non-working day moves to the next working day. */
+function recurringDates(pattern: 'daily' | 'weekly' | 'monthly', every: number, weekday: number, monthDay: number, from: number, to: number, isWorking: (d: number) => boolean): number[] {
+  const out: number[] = [];
+  const add = (d: number) => {
+    let x = d;
+    while (!isWorking(x) && x < d + 14) x++;
+    if (x >= from && x <= to && out[out.length - 1] !== x) out.push(x);
+  };
+  const step = Math.max(1, every);
+  if (pattern === 'daily') {
+    let n = 0;
+    for (let d = from; d <= to && out.length < 500; d++) if (isWorking(d) && n++ % step === 0) out.push(d);
+  } else if (pattern === 'weekly') {
+    let d = from;
+    while (ymd(d).wd !== weekday) d++;
+    for (; d <= to && out.length < 500; d += 7 * step) add(d);
+  } else {
+    let { y, m } = ymd(from);
+    for (let i = 0; i < 600 && out.length < 500; i += 1) {
+      const last = ymd(day(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1) - 1).d;
+      const d = day(y, m, Math.min(monthDay, last));
+      if (d > to) break;
+      if (d >= from && i % step === 0) add(d);
+      if (++m > 12) {
+        m = 1;
+        y++;
+      }
+    }
+  }
+  return out;
+}
+
+/** "Periodischer Vorgang", e.g. the site meeting every Tuesday. */
+export function RecurringDialog() {
+  const app = useApp();
+  const p = app.project;
+  const cal = getCal(p.calendar);
+  const [name, setName] = useState('Baubesprechung');
+  const [duration, setDuration] = useState(1);
+  const [pattern, setPattern] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
+  const [every, setEvery] = useState(1);
+  const [weekday, setWeekday] = useState(2);
+  const [monthDay, setMonthDay] = useState(1);
+  const [from, setFrom] = useState(p.start);
+  const [to, setTo] = useState(Math.max(p.start + 90, p.tasks.reduce((m, t) => Math.max(m, t.finish), p.start)));
+  const close = () => set({ dialog: null });
+  const dates = recurringDates(pattern, every, weekday, monthDay, from, to, (d) => cal.isWorking(d));
+  const ok = () => {
+    if (!dates.length || !name.trim()) return;
+    const sel = app.selection[0];
+    const at = sel === undefined ? p.tasks.length : p.tasks.findIndex((t) => t.id === sel);
+    let id = 0;
+    apply(
+      (proj) => {
+        const r = addRecurring(proj, at, name.trim(), duration, dates);
+        id = r.id;
+        return r.project;
+      },
+      { dialog: null },
+    );
+    set({ selection: [id] });
+  };
+  return (
+    <Modal
+      title="Periodischer Vorgang"
+      onClose={close}
+      footer={
+        <>
+          <span className="error" style={{ color: 'var(--muted)' }}>
+            {dates.length ? `${dates.length} Termine, ${fmt(dates[0])} bis ${fmt(dates[dates.length - 1])}` : 'Kein Termin im Zeitraum'}
+          </span>
+          <button onClick={close}>Abbrechen</button>
+          <button className="primary" disabled={!dates.length || !name.trim()} onClick={ok}>
+            OK
+          </button>
+        </>
+      }
+    >
+      <div className="form two">
+        <Field label="Name">
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Dauer je Termin (Arbeitstage)">
+          <input type="number" min={0} value={duration} onChange={(e) => setDuration(Math.max(0, Math.round(+e.target.value) || 0))} />
+        </Field>
+        <Field label="Wiederholung">
+          <select value={pattern} onChange={(e) => setPattern(e.target.value as typeof pattern)}>
+            <option value="daily">Täglich (Arbeitstage)</option>
+            <option value="weekly">Wöchentlich</option>
+            <option value="monthly">Monatlich</option>
+          </select>
+        </Field>
+        <Field label={pattern === 'daily' ? 'Alle … Arbeitstage' : pattern === 'weekly' ? 'Alle … Wochen' : 'Alle … Monate'}>
+          <input type="number" min={1} value={every} onChange={(e) => setEvery(Math.max(1, Math.round(+e.target.value) || 1))} />
+        </Field>
+        {pattern === 'weekly' && (
+          <Field label="Wochentag" span={2}>
+            <select value={weekday} onChange={(e) => setWeekday(+e.target.value)}>
+              {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                <option key={d} value={d}>
+                  {WEEKDAYS[d]}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {pattern === 'monthly' && (
+          <Field label="Tag im Monat" span={2}>
+            <input type="number" min={1} max={31} value={monthDay} onChange={(e) => setMonthDay(Math.min(31, Math.max(1, Math.round(+e.target.value) || 1)))} />
+          </Field>
+        )}
+        <Field label="Von">
+          <DateInput value={from} onChange={(v) => v !== undefined && setFrom(v)} />
+        </Field>
+        <Field label="Bis">
+          <DateInput value={to} onChange={(v) => v !== undefined && setTo(v)} />
+        </Field>
+      </div>
     </Modal>
   );
 }

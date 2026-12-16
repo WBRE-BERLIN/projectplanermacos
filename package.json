@@ -1,8 +1,8 @@
 {
   "name": "projectplaner",
   "private": true,
-  "version": "0.2.1",
-  "codename": "Moabit",
+  "version": "0.3.0",
+  "codename": "Wedding",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,6 +15,7 @@
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-fs": "^2",
+    "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-process": "^2",
     "@tauri-apps/plugin-updater": "^2",
     "fast-xml-parser": "^5",

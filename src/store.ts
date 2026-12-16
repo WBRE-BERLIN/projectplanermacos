@@ -2,12 +2,48 @@ import { useSyncExternalStore } from 'react';
 import { deserialize, newProject, serialize } from './core/ops';
 import { schedule } from './core/scheduler';
 import { hoaiTemplate } from './core/templates';
-import type { Project } from './core/types';
+import type { Project, Task } from './core/types';
+import type { GroupBy } from './ui/rows';
 
 export type View = 'gantt' | 'lanes';
 export type LaneGroup = 'gewerk' | 'lph' | 'summary' | 'bereich';
 export type ColorBy = 'gewerk' | 'lph' | 'none';
-export type Dialog = { type: 'task'; id: number } | { type: 'project' } | { type: 'staende' } | null;
+export type Dialog =
+  | { type: 'task'; id: number }
+  | { type: 'project' }
+  | { type: 'staende' }
+  | { type: 'recurring' }
+  | { type: 'link'; pred: number; succ: number }
+  | null;
+
+export interface ColState {
+  key: string;
+  width: number;
+}
+
+export interface MenuItem {
+  label?: string;
+  hint?: string;
+  disabled?: boolean;
+  checked?: boolean;
+  run?: () => void;
+  /** opens a second list instead of running */
+  items?: MenuItem[];
+}
+
+export const DEFAULT_COLUMNS: ColState[] = [
+  { key: 'info', width: 46 },
+  { key: 'mode', width: 52 },
+  { key: 'name', width: 290 },
+  { key: 'duration', width: 78 },
+  { key: 'start', width: 98 },
+  { key: 'finish', width: 98 },
+  { key: 'preds', width: 96 },
+  { key: 'resources', width: 140 },
+  { key: 'lph', width: 48 },
+  { key: 'gewerk', width: 130 },
+  { key: 'percent', width: 60 },
+];
 
 export interface AppState {
   project: Project;
@@ -28,10 +64,41 @@ export interface AppState {
   dialog: Dialog;
   ribbonTab: string;
   message?: string;
+  columns: ColState[];
+  filter: string;
+  group: GroupBy;
+  sort: { key: string; dir: 1 | -1 } | null;
+  projectSummary: boolean;
+  menu: { x: number; y: number; items: MenuItem[] } | null;
+  /** Tasks copied or cut inside the app, with the text that went to the system clipboard. */
+  clipboard: { tasks: Task[]; text: string } | null;
+  /** Asks the Gantt chart to bring a task into view; the counter makes repeats count. */
+  scrollTo: { id: number; n: number } | null;
 }
 
 export const ZOOMS = [1, 2, 4, 8, 14, 24, 36];
 const AUTOSAVE_KEY = 'projectplaner.autosave';
+const COLUMNS_KEY = 'projectplaner.columns';
+
+function savedColumns(): ColState[] {
+  try {
+    const c = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? 'null');
+    if (Array.isArray(c) && c.length && c.every((x) => typeof x.key === 'string' && typeof x.width === 'number')) return c;
+  } catch {
+    // fall through to the default
+  }
+  return DEFAULT_COLUMNS;
+}
+
+/** Column layout is a personal setting, kept across plans. */
+export function setColumns(columns: ColState[]) {
+  try {
+    localStorage.setItem(COLUMNS_KEY, JSON.stringify(columns));
+  } catch {
+    // not being able to remember the layout is harmless
+  }
+  set({ columns });
+}
 
 function initial(): AppState {
   let project: Project | undefined;
@@ -60,6 +127,14 @@ function initial(): AppState {
     dirty: false,
     dialog: null,
     ribbonTab: 'Vorgang',
+    columns: savedColumns(),
+    filter: 'all',
+    group: 'none',
+    sort: null,
+    projectSummary: false,
+    menu: null,
+    clipboard: null,
+    scrollTo: null,
   };
 }
 
@@ -144,6 +219,9 @@ export function load(project: Project, fileName: string, filePath?: string) {
     redo: [],
     selection: [],
     compareId: undefined,
+    filter: 'all',
+    group: 'none',
+    sort: null,
     fileName,
     filePath,
     dirty: false,
