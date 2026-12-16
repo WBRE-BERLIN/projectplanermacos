@@ -6,7 +6,11 @@ import {
 import { parseDate, today } from '../core/dates';
 import { projectFinish } from '../core/scheduler';
 import { hoaiTemplate } from '../core/templates';
-import { isTauri, openAnyProject, openMsProject, saveText } from '../files';
+import { isTauri, openAnyProject, openBytes, openMsProject, saveBytes, saveText } from '../files';
+import { importTable } from '../core/tabular';
+import { readCsv, readXlsx, writeCsv, writeXlsx } from '../core/xlsx';
+import { exportTable } from './exportTable';
+import { buildRows } from './rows';
 import { apply, getState, load, newBlank, set, ZOOMS, type MenuItem } from '../store';
 
 type TextKey = (typeof TEXT_FIELDS)[number][0];
@@ -54,6 +58,27 @@ export const actions = {
     guard(async () => {
       const s = getState();
       await saveText(exportMspdi(s.project), s.project.name, 'MS Project XML', 'xml');
+    }),
+  /** The table as shown (columns, filter, sorting) as an Excel workbook or as CSV. */
+  exportExcel: (format: 'xlsx' | 'csv') =>
+    guard(async () => {
+      const s = getState();
+      const rows = buildRows(s.project, { filter: s.filter, group: 'none', sort: s.sort, projectSummary: false, colFilters: s.colFilters, customFilters: s.customFilters });
+      const { cells, widths } = exportTable(s.project, rows, s.columns);
+      const bytes = format === 'xlsx' ? writeXlsx(cells, s.project.name, widths) : new TextEncoder().encode(writeCsv(cells));
+      const r = await saveBytes(bytes, s.project.name, format === 'xlsx' ? 'Excel-Arbeitsmappe' : 'CSV', format);
+      if (r) set({ message: `${cells.length - 1} Vorgänge nach ${r.name} exportiert.` });
+    }),
+  /** A new plan from an Excel or CSV table with headings such as Vorgangsname, Dauer, Anfang, Vorgänger. */
+  importExcel: () =>
+    guard(async () => {
+      if (!confirmDiscard()) return;
+      const f = await openBytes('Excel oder CSV', ['xlsx', 'csv', 'txt']);
+      if (!f) return;
+      const cells = /\.xlsx$/i.test(f.name) ? readXlsx(f.bytes) : readCsv(new TextDecoder().decode(f.bytes));
+      const r = importTable(cells, f.name.replace(/\.(xlsx|csv|txt)$/i, ''));
+      load(r.project, f.name.replace(/\.(xlsx|csv|txt)$/i, ''));
+      set({ message: `${r.project.tasks.length} Vorgänge aus ${f.name} übernommen.${r.ignored.length ? ` Nicht übernommene Spalten: ${r.ignored.join(', ')}.` : ''}` });
     }),
   insert: (kind: 'task' | 'milestone' | 'summary') => {
     const s = getState();

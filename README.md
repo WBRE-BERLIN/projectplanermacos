@@ -10,6 +10,7 @@ Terminplanung für Bauprojekte auf dem Mac, bedienbar wie MS Project. Gebaut mit
 | Terminberechnung: Verknüpfungen EA, AA, EE, AE mit Zeitabstand, Einschränkungsarten, Stichtage, manuell und automatisch geplante Vorgänge, Gesamtpuffer, kritischer Pfad | gebaut, mit Tests |
 | Kalender mit den gesetzlichen Feiertagen aller 16 Bundesländer | gebaut, mit Tests |
 | Tabelle (M1 „Wedding“, Version 0.4): Spalten frei wählbar, eigene Felder, eigene Tabellen und Filter, Gruppieren, Sortieren, Zwischenablage auch mit Excel, Zeilen und Spalten mit der Maus verschieben, Suchen und Ersetzen, periodische, inaktive und unterbrochene Vorgänge | gebaut, im Browser getestet |
+| Drucken und PDF (M2 „Kreuzberg“, Version 0.5): Gantt- und Bahnenansicht als PDF in A4 bis A0 und auf Rolle, Seitenansicht, Legende, Plankopf, Seite als Bild kopieren; Export nach Excel und CSV, Import aus Excel | gebaut, im Browser getestet; auf dem Mac noch nicht ausprobiert |
 | Gantt-Diagramm: Balken verschieben und verlängern, Verknüpfungspfeile, Zoom von Tagen bis Quartalen | gebaut, im Browser getestet |
 | Bahnenansicht: eine Zeile je Gewerk, Leistungsphase, Sammelvorgang oder Bereich, Vorgänge nebeneinander | gebaut, im Browser getestet |
 | Segmente: kleine Planungsschritte innerhalb eines Vorgangs | gebaut, im Browser getestet |

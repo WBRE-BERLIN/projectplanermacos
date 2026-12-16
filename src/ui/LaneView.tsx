@@ -15,7 +15,7 @@ const LANE_H = 28;
 const PAD = 7;
 const LABEL_W = 210;
 
-interface Group {
+export interface Group {
   key: string;
   label: string;
   color?: string;
@@ -25,7 +25,7 @@ interface Group {
 }
 
 /** Sorts tasks into groups, and inside each group packs them side by side into as few lanes as possible. */
-function buildGroups(p: Project, by: LaneGroup, px: number, filter: string, custom: CustomFilter | undefined): Group[] {
+export function buildGroups(p: Project, by: LaneGroup, px: number, filter: string, custom: CustomFilter | undefined): Group[] {
   const par = parents(p.tasks);
   const hasSucc = successorSet(p);
   const map = new Map<string, { label: string; color?: string; order: number; tasks: Task[] }>();

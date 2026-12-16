@@ -142,3 +142,45 @@ export async function checkForUpdate(): Promise<UpdateInfo | undefined> {
     return undefined;
   }
 }
+
+/** Saves binary data such as a PDF or an Excel file. Returns what was written, or undefined when cancelled. */
+export async function saveBytes(bytes: Uint8Array, suggestedName: string, label: string, extension: string): Promise<{ name: string; path?: string } | undefined> {
+  const name = suggestedName.toLowerCase().endsWith(`.${extension}`) ? suggestedName : `${suggestedName}.${extension}`;
+  if (isTauri) {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    const { writeFile } = await import('@tauri-apps/plugin-fs');
+    const target = await save({ defaultPath: name, filters: [{ name: label, extensions: [extension] }] });
+    if (!target) return undefined;
+    await writeFile(target, bytes);
+    return { name: baseName(target), path: target };
+  }
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { name };
+}
+
+/** Lets the user pick a file and returns its bytes. */
+export async function openBytes(label: string, extensions: string[]): Promise<{ name: string; bytes: Uint8Array } | undefined> {
+  if (isTauri) {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const { readFile } = await import('@tauri-apps/plugin-fs');
+    const path = await open({ multiple: false, filters: [{ name: label, extensions }] });
+    if (typeof path !== 'string') return undefined;
+    return { name: baseName(path), bytes: await readFile(path) };
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = extensions.map((e) => `.${e}`).join(',');
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      resolve(file ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : undefined);
+    };
+    input.oncancel = () => resolve(undefined);
+    input.click();
+  });
+}

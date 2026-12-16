@@ -18,6 +18,7 @@ export type Dialog =
   | { type: 'replace' }
   | { type: 'customFields' }
   | { type: 'filter' }
+  | { type: 'print' }
   /** asks for one line of text; `ok` returns a message when the text is not acceptable */
   | { type: 'prompt'; title: string; label: string; value: string; ok: (text: string) => string | void }
   | null;

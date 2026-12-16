@@ -132,6 +132,8 @@ export interface Project {
   gewerke: Gewerk[];
   terminstaende: Terminstand[];
   customFields?: CustomField[];
+  /** "Seite einrichten" as last used for this plan. */
+  print?: import('../print/model').PrintSettings;
   nextId: number;
   /** Messages from the last scheduling run, e.g. circular links that were ignored. */
   warnings?: string[];

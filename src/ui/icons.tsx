@@ -40,6 +40,8 @@ const PATHS: Record<string, string> = {
   replace: 'M3 6h9m-3-3 3 3-3 3M17 14H8m3-3-3 3 3 3',
   fields: 'M3 4h14v12H3zM3 8h14M8 4v12M13 4v12',
   search: 'M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM13 13l4 4',
+  print: 'M5.5 7V3h9v4M5.5 14H3V7h14v7h-2.5M5.5 11.5h9V17h-9z',
+  excel: 'M3 4h14v12H3zM3 8h14M3 12h14M8 4v12',
   today: 'M3.5 5h13v11.5h-13zM3.5 8.5h13M7 3v3.5M13 3v3.5M10 11v3',
 };
 

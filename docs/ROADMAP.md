@@ -14,7 +14,7 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 |---|---|---|---|---|
 | M0 | Moabit | Grundgerüst | Pläne anlegen, rechnen, als Gantt und in Bahnen sehen, mit MS Project austauschen | ✅ |
 | M1 | Wedding | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ✅ |
-| M2 | Kreuzberg | Drucken und PDF | Ein Plan lässt sich an Bauherr und Firmen herausgeben | ☐ |
+| M2 | Kreuzberg | Drucken und PDF | Ein Plan lässt sich an Bauherr und Firmen herausgeben | ✅ |
 | M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ |
 | M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ◐ |
 | M5 | Britz | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ◐ |
@@ -111,14 +111,21 @@ Ziel: Die tägliche Arbeit in der Vorgangstabelle fühlt sich an wie in MS Proje
 
 Ziel: Pläne herausgeben.
 
-- ☐ Drucken und PDF-Export von Gantt- und Bahnenansicht
-- ☐ Seite einrichten: Format A4 bis A0 und Rolle, hoch/quer, Ränder, auf Seitenzahl anpassen, Skalierung
-- ☐ Kopf- und Fußzeile, Legende, Seitenzahlen, Druckdatum
-- ☐ Zeitraum und sichtbare Spalten für den Druck wählen
-- ☐ Seitenansicht mit Seitenumbrüchen
-- ☐ Plankopf mit Projekt, Stand, Verfasser, Index (eigen)
-- ☐ Bild der Ansicht kopieren (für E-Mail und PowerPoint)
-- ☐ Export nach Excel und CSV, Import aus Excel
+- ✅ Drucken und PDF-Export von Gantt- und Bahnenansicht
+- ✅ Seite einrichten: Format A4 bis A0 und Rolle, hoch/quer, Ränder, auf Seitenzahl anpassen, Skalierung
+- ✅ Kopf- und Fußzeile, Legende, Seitenzahlen, Druckdatum
+- ✅ Zeitraum und sichtbare Spalten für den Druck wählen
+- ✅ Seitenansicht mit Seitenumbrüchen
+- ✅ Plankopf mit Projekt, Stand, Verfasser, Index (eigen)
+- ✅ Bild der Ansicht kopieren (für E-Mail und PowerPoint)
+- ✅ Export nach Excel und CSV, Import aus Excel
+
+Bekannte Grenzen von M2:
+
+- Gedruckt wird über die PDF-Datei: ProjectPlaner speichert das PDF und öffnet es, der Druck läuft dann aus der Vorschau von macOS. Ein eigener Druckdialog fehlt.
+- Schrift im PDF ist Helvetica; Zeichen außerhalb des westeuropäischen Zeichensatzes werden ersetzt.
+- Excel-Import legt einen neuen Plan an und ersetzt den geöffneten; ein Abgleich mit einem bestehenden Plan folgt mit M3.
+- Vorlage des Büros für den Plankopf (Logo, feste Anordnung) folgt mit M7.
 
 🏁 **Meilenstein M2 „Kreuzberg“:** Ein Rahmenterminplan geht als PDF in A3 und A0 an den Bauherrn.
 

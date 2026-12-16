@@ -295,3 +295,73 @@ describe('M1 additions', () => {
     expect(setCustomFields(p, []).tasks[0].custom).toBeUndefined();
   });
 });
+
+describe('M2: Excel, CSV and printing', () => {
+  it('writes and reads Excel and CSV', async () => {
+    const { writeXlsx, readXlsx, writeCsv, readCsv } = await import('../src/core/xlsx');
+    const rows = [
+      ['Nr.', 'Vorgangsname', 'Dauer (Tage)', 'Anfang'],
+      [1, 'Rohbau "Haus A"; Süd', 12.5, { day: day(2027, 3, 1) }],
+      [2, '  Decke über EG'],
+    ] as const;
+    const back = readXlsx(writeXlsx(rows.map((r) => [...r]), 'Plan: 1'));
+    expect(back).toEqual(rows.map((r) => [...r]));
+    const csv = writeCsv(rows.map((r) => [...r]));
+    expect(csv).toContain('"Rohbau ""Haus A""; Süd";12,5;01.03.2027');
+    expect(readCsv(csv)[1][1]).toBe('Rohbau "Haus A"; Süd');
+    expect(readCsv('a,b\n1,"x,y"\n')).toEqual([['a', 'b'], ['1', 'x,y']]);
+  });
+  it('builds a plan from a table', async () => {
+    const { importTable } = await import('../src/core/tabular');
+    const r = importTable(
+      [
+        ['Terminplan Musterstraße'],
+        ['Nr.', 'Vorgangsname', 'Dauer', 'Anfang', 'Vorgänger', 'Gewerk', 'Farbe'],
+        [1, 'Rohbau', '', '', '', '', ''],
+        [2, '  Bodenplatte', '2w', { day: day(2027, 3, 1) }, '', 'Rohbau', 'x'],
+        [3, '  Wände EG', 15, { day: day(2027, 3, 15) }, '2', 'Rohbau', ''],
+        [4, 'Übergabe', '0', '', '3EA+5t', '', ''],
+      ],
+      'Muster',
+    );
+    const t = r.project.tasks;
+    expect(t.map((x) => x.level)).toEqual([1, 2, 2, 1]);
+    expect(t[0].summary).toBe(true);
+    // 8 March is a holiday in Berlin
+    expect(d(t[1])).toEqual(['Mo 01.03.27', 'Mo 15.03.27']);
+    expect(t[2].constraint).toBe('ASAP');
+    expect(fmt(t[2].start)).toBe('Di 16.03.27');
+    expect(t[3].preds).toEqual([{ pred: 3, type: 'FS', lag: 5 }]);
+    expect(r.ignored).toEqual(['Farbe']);
+    expect(() => importTable([['a', 'b']], 'x')).toThrow(/Vorgangsname/);
+  });
+  it('lays a plan out on pages', async () => {
+    const { layoutPrint } = await import('../src/print/layout');
+    const { defaultSettings } = await import('../src/print/model');
+    const { buildRows } = await import('../src/ui/rows');
+    const p = hoaiTemplate();
+    const rows = buildRows(p, { filter: 'all', group: 'none', sort: null, projectSummary: false });
+    const columns = [{ key: 'name', title: 'Vorgangsname', width: 290 }, { key: 'start', title: 'Anfang', width: 98 }];
+    const make = (patch: object) =>
+      layoutPrint({
+        project: p, cal: getCal(p.calendar), settings: { ...defaultSettings(p, 'gantt', ['name', 'start']), ...patch }, measure: (text, pt) => text.length * pt * 0.18,
+        fileName: 'Test', color: () => '#4f7fd9', showCritical: false, rows, columns, cellText: (t, key) => (key === 'name' ? t.name : fmt(t.start)), groups: [], legend: [],
+      });
+    const a3 = make({});
+    expect(a3.error).toBeUndefined();
+    expect(a3.pages.length).toBe(2);
+    expect([a3.pages[0].w, a3.pages[0].h]).toEqual([420, 297]);
+    // every task name is on exactly one page
+    const names = a3.pages.flatMap((pg) => pg.items.flatMap((it) => (it.k === 'text' ? [it.text] : [])));
+    expect(names.filter((n) => n === 'Estrich').length).toBe(1);
+    // nothing is drawn outside the sheet
+    for (const pg of a3.pages) for (const it of pg.items) if (it.k === 'rect') expect(it.x >= -0.01 && it.x + it.w <= pg.w + 0.01 && it.y + it.h <= pg.h + 0.01).toBe(true);
+    const wide = make({ paper: 'A4', pagesWide: 3 });
+    expect(wide.pages.length % 3).toBe(0);
+    expect(Math.abs(wide.dayMm * 3 - make({ paper: 'A4', pagesWide: 9 }).dayMm) < wide.dayMm).toBe(true);
+    const a0 = make({ paper: 'A0', fontPt: 11 });
+    expect(a0.pages.length).toBe(1);
+    expect(make({ paper: 'roll', roll: 914, dayMm: 2 }).pages[0].h).toBe(914);
+    expect(make({ paper: 'A4', landscape: false, fontPt: 16 }).error).toMatch(/Tabelle ist breiter/);
+  });
+});

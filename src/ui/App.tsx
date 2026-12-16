@@ -9,6 +9,7 @@ import { GanttView } from './GanttView';
 import { Icon } from './icons';
 import { LaneView } from './LaneView';
 import { ContextMenu } from './Menu';
+import { PrintDialog } from '../print/PrintDialog';
 import { CustomFieldsDialog, FilterDialog, PromptDialog, ReplaceDialog, SplitDialog } from './MoreDialogs';
 import { FILTERS, GROUPS, type GroupBy } from './rows';
 import { TABLES } from './TaskGrid';
@@ -101,6 +102,16 @@ function Ribbon() {
               <Btn big icon="open" label="Öffnen" title={isTauri ? 'Öffnen (⌘O): ProjectPlaner-Dateien und MS Project (.mpp, .mpt, XML)' : 'Öffnen (⌘O)'} onClick={actions.open} />
               <Btn big icon="save" label="Speichern" title="Speichern (⌘S)" onClick={() => actions.save()} />
               <Btn big icon="save" label="Speichern unter" onClick={() => actions.save(true)} />
+            </Group>
+            <Group title="Ausgabe">
+              <Btn big icon="print" label="Drucken und PDF" title="Seite einrichten, Seitenansicht, PDF (⌘P)" onClick={() => set({ dialog: { type: 'print' } })} />
+            </Group>
+            <Group title="Excel">
+              <Btn big icon="excel" label="Excel exportieren" title="Die Tabelle mit ihren Spalten und dem Filter als Excel-Arbeitsmappe (.xlsx)" onClick={() => actions.exportExcel('xlsx')} />
+              <Stack>
+                <Btn icon="export" label="CSV exportieren" title="Als CSV-Datei mit Semikolon, wie Excel sie in Deutschland erwartet" onClick={() => actions.exportExcel('csv')} />
+                <Btn icon="import" label="Excel importieren" title="Neuer Plan aus einer Excel- oder CSV-Tabelle mit Überschriften wie Vorgangsname, Dauer, Anfang, Ende, Vorgänger" onClick={actions.importExcel} />
+              </Stack>
             </Group>
             <Group title="MS Project">
               <Btn
@@ -377,6 +388,7 @@ export function App() {
       else if ((k === 'f' && e.altKey) || (k === 'h' && e.ctrlKey && !e.metaKey)) { e.preventDefault(); set({ dialog: { type: 'replace' } }); }
       else if (k === 'f') { e.preventDefault(); document.querySelector<HTMLInputElement>('.find')?.select(); }
       else if (k === 'o') { e.preventDefault(); actions.open(); }
+      else if (k === 'p') { e.preventDefault(); set({ dialog: { type: 'print' } }); }
       else if (inField) return;
       else if (k === 'g') { e.preventDefault(); actions.askGoTo(); }
       else if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
@@ -460,6 +472,7 @@ export function App() {
       {app.dialog?.type === 'replace' && <ReplaceDialog />}
       {app.dialog?.type === 'customFields' && <CustomFieldsDialog />}
       {app.dialog?.type === 'filter' && <FilterDialog />}
+      {app.dialog?.type === 'print' && <PrintDialog />}
       {app.dialog?.type === 'prompt' && <PromptDialog key={app.dialog.title} {...app.dialog} />}
       <ContextMenu />
     </div>
