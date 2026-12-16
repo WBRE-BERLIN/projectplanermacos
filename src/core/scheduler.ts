@@ -128,6 +128,12 @@ export function schedule(project: Project): Project {
       continue;
     }
     const d = dur[i];
+    if (t.actualStart !== undefined) {
+      // work has begun: the start is a fact and no longer follows the links
+      s[i] = cal.atOrAfter(t.actualStart);
+      e[i] = s[i] + d;
+      continue;
+    }
     if (t.manual) {
       s[i] = cal.atOrAfter(Number.isFinite(t.start) ? t.start : project.start);
       e[i] = s[i] + d;
@@ -190,7 +196,7 @@ export function schedule(project: Project): Project {
 
   // "As late as possible" tasks use up their slack.
   tasks.forEach((t, i) => {
-    if (!isSummary[i] && !t.manual && t.constraint === 'ALAP' && ls[i] > s[i]) {
+    if (!isSummary[i] && !t.manual && t.actualStart === undefined && t.constraint === 'ALAP' && ls[i] > s[i]) {
       s[i] = ls[i];
       e[i] = lf[i];
     }

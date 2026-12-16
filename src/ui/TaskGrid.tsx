@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fmt, fmtDuration, fmtLong, parseDate, parseDuration } from '../core/dates';
-import { appendTask, deleteTasks, formatPreds, indent, insertTask, parsePreds, setDuration, setFinish, setStart, updateTask } from '../core/ops';
+import { appendTask, deleteTasks, formatPreds, indent, insertTask, parsePreds, setDuration, setFinish, setPercent, setStart, updateTask } from '../core/ops';
 import type { Project, Task } from '../core/types';
 import { CONSTRAINT_DE } from '../core/types';
 import { apply, getState, set, useApp } from '../store';
@@ -100,7 +100,7 @@ export function commitCell(p: Project, id: number, key: string, raw: string): Pr
     }
     case 'percent': {
       const n = parseFloat(text.replace('%', '').replace(',', '.'));
-      return Number.isFinite(n) ? updateTask(p, id, { percent: Math.min(100, Math.max(0, Math.round(n))) }) : 'Zahl zwischen 0 und 100.';
+      return Number.isFinite(n) ? setPercent(p, [id], Math.min(100, Math.max(0, Math.round(n)))) : 'Zahl zwischen 0 und 100.';
     }
   }
   return p;
@@ -109,6 +109,7 @@ export function commitCell(p: Project, id: number, key: string, raw: string): Pr
 function Indicators({ t }: { t: Task }) {
   const items: [string, string, string][] = [];
   if (t.percent >= 100) items.push(['✓', 'Abgeschlossen', 'ok']);
+  else if (t.actualStart !== undefined && !t.summary) items.push(['▸', `Begonnen am ${fmt(t.actualStart)}; der Anfang folgt den Verknüpfungen nicht mehr`, 'run']);
   if (t.deadline !== undefined && t.finish > t.deadline) items.push(['!', `Stichtag ${fmt(t.deadline)} überschritten`, 'bad']);
   else if (t.deadline !== undefined) items.push(['↓', `Stichtag ${fmt(t.deadline)}`, 'dl']);
   if (!t.summary && t.constraintDate !== undefined && t.constraint !== 'ASAP' && t.constraint !== 'ALAP') {

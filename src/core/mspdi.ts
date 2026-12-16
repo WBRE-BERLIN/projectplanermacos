@@ -1,5 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
-import { holidays } from './calendar';
+import { getCal, holidays } from './calendar';
 import { fromIso, toIso, ymd } from './dates';
 import { blankTask, newProject } from './ops';
 import { schedule } from './scheduler';
@@ -134,6 +134,7 @@ export function exportMspdi(p: Project): string {
     tag('Summary', t.summary ? 1 : 0);
     tag('Critical', t.critical ? 1 : 0);
     tag('PercentComplete', t.percent);
+    if (t.actualStart !== undefined && !t.summary) tag('ActualStart', startTime(t.actualStart));
     tag('ConstraintType', t.constraintDate === undefined ? (t.constraint === 'ALAP' ? 1 : 0) : CONSTRAINTS.indexOf(t.constraint));
     if (t.constraintDate !== undefined && t.constraint !== 'ASAP' && t.constraint !== 'ALAP') {
       const finishType = t.constraint === 'FNET' || t.constraint === 'FNLT' || t.constraint === 'MFO';
@@ -232,6 +233,9 @@ export function importMspdi(xml: string): Project {
   let segId = 1;
   const tasks: Task[] = [];
   const used = new Set<number>();
+  const cal = getCal(p.calendar);
+  /** Start and finish as the file states them, to compare with our own calculation. */
+  const fileDates = new Map<number, [number, number]>();
   for (const s of asArray<any>(src.Tasks?.Task)) {
     const level = +(s.OutlineLevel ?? 1);
     const uid = +s.UID;
@@ -244,6 +248,16 @@ export function importMspdi(xml: string): Project {
     t.duration = String(s.Milestone) === '1' && daysOf(s.Duration, minutesPerDay) === 0 ? 0 : daysOf(s.Duration, minutesPerDay);
     t.start = dateOf(s.Start) ?? p.start;
     t.finish = dateOf(s.Finish) ?? t.start;
+    const fileStart = dateOf(s.Start);
+    const fileFinish = dateOf(s.Finish);
+    if (fileStart !== undefined && fileFinish !== undefined) {
+      fileDates.set(uid, [fileStart, fileFinish]);
+      // This app plans in whole working days. Hours per day differ between files and
+      // tasks (and "elapsed" durations ignore the calendar), so the working days
+      // between the two dates say more reliably how long the bar is.
+      const span = cal.workdaysBetween(fileStart, fileFinish);
+      if (t.duration > 0 && span > 0) t.duration = span;
+    }
     t.percent = Math.min(100, Math.max(0, +(s.PercentComplete ?? 0) || 0));
     const ct = CONSTRAINTS[+(s.ConstraintType ?? 0)] ?? 'ASAP';
     const cd = dateOf(s.ConstraintDate);
@@ -253,6 +267,7 @@ export function importMspdi(xml: string): Project {
       t.constraintDate = cd;
     }
     t.deadline = dateOf(s.Deadline);
+    t.actualStart = dateOf(s.ActualStart);
     t.notes = String(s.Notes ?? '');
     t.resources = (assigned.get(String(s.UID)) ?? []).join('; ');
     for (const l of asArray<any>(s.PredecessorLink)) {
@@ -284,5 +299,17 @@ export function importMspdi(xml: string): Project {
   for (const g of new Set(tasks.map((t) => t.gewerk).filter(Boolean) as string[])) {
     if (!p.gewerke.some((x) => x.name === g)) p.gewerke.push({ name: g, color: '#5b8def' });
   }
-  return schedule(p);
+  const result = schedule(p);
+  const off = result.tasks.filter((t) => {
+    const d = fileDates.get(t.id);
+    return d !== undefined && (d[0] !== t.start || d[1] !== t.finish);
+  });
+  if (off.length) {
+    const names = off.slice(0, 3).map((t) => `„${t.name}“`).join(', ');
+    result.warnings = [
+      ...(result.warnings ?? []),
+      `Import: Bei ${off.length} von ${result.tasks.length} Vorgängen weichen die berechneten Termine von der Datei ab (${names}${off.length > 3 ? ' …' : ''}).`,
+    ];
+  }
+  return result;
 }

@@ -33,6 +33,8 @@ export interface Task {
   constraint: ConstraintType;
   constraintDate?: number;
   deadline?: number;
+  /** Set once work has begun: the task then stays at this start, whatever its predecessors do. */
+  actualStart?: number;
   preds: Link[];
   /** 0..100 */
   percent: number;

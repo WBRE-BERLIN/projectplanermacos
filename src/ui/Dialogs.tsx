@@ -65,6 +65,7 @@ export function TaskDialog({ id }: { id: number }) {
           manual: t.manual,
           start: t.start,
           percent: t.percent,
+          actualStart: t.percent > 0 ? (t.actualStart ?? original.start) : undefined,
           constraint: t.constraint,
           constraintDate: hasDate ? t.constraintDate : undefined,
           deadline: t.deadline,
@@ -134,6 +135,11 @@ export function TaskDialog({ id }: { id: number }) {
           <DateInput value={t.deadline} onChange={(v) => up({ deadline: v })} />
         </Field>
 
+        {!original.summary && t.percent > 0 && (
+          <Field label="Tatsächlicher Anfang" span={4}>
+            <DateInput value={t.actualStart ?? original.start} onChange={(v) => up({ actualStart: v })} />
+          </Field>
+        )}
         <Field label="Vorgänger (Zeilennr., z. B. 3AA+2t;5)" span={2}>
           <input value={preds} onChange={(e) => setPreds(e.target.value)} />
         </Field>

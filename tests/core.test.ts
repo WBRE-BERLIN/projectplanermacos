@@ -189,4 +189,30 @@ describe('MS Project XML', () => {
     expect(p.tasks[1].preds).toEqual([{ pred: 5, type: 'FS', lag: 2 }]);
     expect(fmt(p.tasks[1].start)).toBe('Di 16.06.26');
   });
+  it('takes the bar length from the dates and reports dates it cannot reproduce', () => {
+    const task = (uid: number, name: string, dur: string, start: string, finish: string) =>
+      `<Task><UID>${uid}</UID><Name>${name}</Name><OutlineLevel>1</OutlineLevel><Duration>${dur}</Duration><Start>${start}</Start><Finish>${finish}</Finish></Task>`;
+    // 400 hours at 8 hours a day would be 50 days, but the dates span 10 working days
+    const head = '<?xml version="1.0"?><Project xmlns="http://schemas.microsoft.com/project"><StartDate>2026-06-01T08:00:00</StartDate><Tasks>';
+    const ok = importMspdi(`${head}${task(1, 'A', 'PT400H0M0S', '2026-06-01T08:00:00', '2026-06-12T17:00:00')}</Tasks></Project>`);
+    expect(ok.tasks[0].duration).toBe(10);
+    expect(ok.warnings).toEqual([]);
+    // a start the plan gives no reason for cannot be reproduced and is reported
+    const off = importMspdi(`${head}${task(1, 'B', 'PT16H0M0S', '2026-07-01T08:00:00', '2026-07-02T17:00:00')}</Tasks></Project>`);
+    expect(fmt(off.tasks[0].start)).toBe('Mo 01.06.26');
+    expect(off.warnings![0]).toContain('1 von 1');
+  });
+});
+
+describe('progress', () => {
+  it('fixes the start once work has begun', async () => {
+    const { setPercent } = await import('../src/core/ops');
+    let p = proj([{ name: 'A', duration: 5 }, { name: 'B', duration: 5, preds: [{ pred: 1, type: 'FS', lag: 0 }] }], day(2026, 6, 1));
+    expect(fmt(p.tasks[1].start)).toBe('Mo 08.06.26');
+    p = setPercent(p, [2], 25);
+    p = updateTask(p, 1, { duration: 10 });
+    expect(fmt(p.tasks[1].start)).toBe('Mo 08.06.26');
+    p = setPercent(p, [2], 0);
+    expect(fmt(p.tasks[1].start)).toBe('Mo 15.06.26');
+  });
 });

@@ -60,6 +60,30 @@ export async function saveText(
   return { name };
 }
 
+/**
+ * Lets the user pick a Microsoft Project file and returns it as MS Project XML.
+ * .mpp and .mpt are converted by the desktop app; a plain browser can only take XML.
+ */
+export async function openMsProject(): Promise<{ name: string; xml: string } | undefined> {
+  if (!isTauri) {
+    const f = await openText('MS Project XML', ['xml']);
+    return f && { name: f.name, xml: f.text };
+  }
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const path = await open({ multiple: false, filters: [{ name: 'Microsoft Project', extensions: ['mpp', 'mpt', 'xml'] }] });
+  if (typeof path !== 'string') return undefined;
+  if (/\.xml$/i.test(path)) {
+    const { readTextFile } = await import('@tauri-apps/plugin-fs');
+    return { name: baseName(path), xml: await readTextFile(path) };
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  try {
+    return { name: baseName(path), xml: await invoke<string>('convert_mpp', { path }) };
+  } catch (e) {
+    throw new Error(typeof e === 'string' ? e : String(e));
+  }
+}
+
 export interface UpdateInfo {
   version: string;
   install: () => Promise<void>;

@@ -204,3 +204,4 @@ table.list .actions { display: flex; gap: 4px; justify-content: flex-end; }
 table.list .actions button { padding: 3px 8px; font-size: 12px; }
 
 .mac-app .titlebar { padding-left: 84px; }
+.ind.run { color: var(--accent); }

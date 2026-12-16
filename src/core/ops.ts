@@ -129,6 +129,21 @@ export function updateTask(p: Project, id: number, patch: Partial<Task>): Projec
   );
 }
 
+/**
+ * Progress as in MS Project: the first progress fixes the start where it is now
+ * ("actual start"); back at 0 % the task follows its links again.
+ */
+export function setPercent(p: Project, ids: number[], percent: number): Project {
+  const set = new Set(ids);
+  return withTasks(
+    p,
+    p.tasks.map((t) => {
+      if (!set.has(t.id) || t.summary) return t;
+      return { ...t, percent, actualStart: percent > 0 ? (t.actualStart ?? t.start) : undefined };
+    }),
+  );
+}
+
 export function updateTasks(p: Project, ids: number[], patch: Partial<Task>): Project {
   const set = new Set(ids);
   return withTasks(

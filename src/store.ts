@@ -134,9 +134,12 @@ export function redo() {
 
 /** Replaces the whole plan, e.g. after opening a file. */
 export function load(project: Project, fileName: string, filePath?: string) {
+  const scheduled = schedule(project);
+  // notes from an import (e.g. dates that differ from the file) outlive the rescheduling
+  const notes = [...(project.warnings ?? []), ...(scheduled.warnings ?? [])];
   state = {
     ...state,
-    project: schedule(project),
+    project: scheduled,
     undo: [],
     redo: [],
     selection: [],
@@ -145,7 +148,7 @@ export function load(project: Project, fileName: string, filePath?: string) {
     filePath,
     dirty: false,
     dialog: null,
-    message: undefined,
+    message: [...new Set(notes)].join(' ') || undefined,
   };
   emit();
 }

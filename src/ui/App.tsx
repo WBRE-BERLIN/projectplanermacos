@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { fmt, today } from '../core/dates';
 import { exportMspdi, importMspdi } from '../core/mspdi';
-import { deleteTasks, deserialize, indent, insertTask, linkTasks, moveTask, serialize, unlinkTasks, updateTasks } from '../core/ops';
+import { deleteTasks, deserialize, indent, insertTask, linkTasks, moveTask, serialize, setPercent, unlinkTasks, updateTasks } from '../core/ops';
 import { projectFinish } from '../core/scheduler';
 import { hoaiTemplate } from '../core/templates';
-import { checkForUpdate, openText, saveText, type UpdateInfo } from '../files';
+import { checkForUpdate, isTauri, openMsProject, openText, saveText, type UpdateInfo } from '../files';
 import { apply, getState, load, newBlank, redo, set, undo, useApp, ZOOMS, type ColorBy, type LaneGroup } from '../store';
 import { ProjectDialog, StaendeDialog, TaskDialog } from './Dialogs';
 import { GanttView } from './GanttView';
@@ -43,8 +43,9 @@ const actions = {
   importXml: () =>
     guard(async () => {
       if (!confirmDiscard()) return;
-      const f = await openText('MS Project XML', ['xml']);
-      if (f) load(importMspdi(f.text), f.name.replace(/\.xml$/i, ''));
+      set({ message: undefined });
+      const f = await openMsProject();
+      if (f) load(importMspdi(f.xml), f.name.replace(/\.(xml|mpp|mpt)$/i, ''));
     }),
   exportXml: () =>
     guard(async () => {
@@ -83,7 +84,7 @@ const actions = {
   link: () => apply((p) => linkTasks(p, getState().selection)),
   unlink: () => apply((p) => unlinkTasks(p, getState().selection)),
   manual: (manual: boolean) => apply((p) => updateTasks(p, getState().selection.filter((id) => !p.tasks.find((t) => t.id === id)?.summary), { manual })),
-  percent: (percent: number) => apply((p) => updateTasks(p, getState().selection.filter((id) => !p.tasks.find((t) => t.id === id)?.summary), { percent })),
+  percent: (percent: number) => apply((p) => setPercent(p, getState().selection, percent)),
   info: () => {
     const sel = getState().selection;
     if (sel.length) set({ dialog: { type: 'task', id: sel[0] } });
@@ -155,7 +156,13 @@ function Ribbon() {
               <Btn big icon="save" label="Speichern unter" onClick={() => actions.save(true)} />
             </Group>
             <Group title="MS Project">
-              <Btn big icon="import" label="XML importieren" title="MS-Project-XML öffnen (in MS Project: Speichern unter > XML-Format)" onClick={actions.importXml} />
+              <Btn
+                big
+                icon="import"
+                label={isTauri ? 'MS Project öffnen' : 'XML importieren'}
+                title={isTauri ? 'MS-Project-Datei öffnen (.mpp, .mpt oder XML)' : 'MS-Project-XML öffnen (in MS Project: Speichern unter > XML-Format)'}
+                onClick={actions.importXml}
+              />
               <Btn big icon="export" label="XML exportieren" title="Als MS-Project-XML speichern; MS Project öffnet die Datei direkt" onClick={actions.exportXml} />
             </Group>
           </>
