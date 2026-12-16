@@ -4,7 +4,7 @@ import { exportMspdi, importMspdi } from '../core/mspdi';
 import { deleteTasks, deserialize, indent, insertTask, linkTasks, moveTask, serialize, setPercent, unlinkTasks, updateTasks } from '../core/ops';
 import { projectFinish } from '../core/scheduler';
 import { hoaiTemplate } from '../core/templates';
-import { checkForUpdate, isTauri, openMsProject, openText, saveText, type UpdateInfo } from '../files';
+import { checkForUpdate, isTauri, openAnyProject, openMsProject, saveText, type UpdateInfo } from '../files';
 import { apply, getState, load, newBlank, redo, set, undo, useApp, ZOOMS, type ColorBy, type LaneGroup } from '../store';
 import { ProjectDialog, StaendeDialog, TaskDialog } from './Dialogs';
 import { GanttView } from './GanttView';
@@ -31,8 +31,12 @@ const actions = {
   open: () =>
     guard(async () => {
       if (!confirmDiscard()) return;
-      const f = await openText('ProjectPlaner', ['wbplan']);
-      if (f) load(deserialize(f.text), f.name.replace(/\.wbplan$/i, ''), f.path);
+      set({ message: undefined });
+      const f = await openAnyProject();
+      if (!f) return;
+      const name = f.name.replace(/\.(wbplan|xml|mpp|mpt)$/i, '');
+      if (f.kind === 'wbplan') load(deserialize(f.text), name, f.path);
+      else load(importMspdi(f.text), name);
     }),
   save: (as = false) =>
     guard(async () => {
@@ -151,7 +155,7 @@ function Ribbon() {
               <Btn big icon="template" label="HOAI-Vorlage" title="Neues Projekt mit den Leistungsphasen 0 bis 9" onClick={actions.newTemplate} />
             </Group>
             <Group title="Datei">
-              <Btn big icon="open" label="Öffnen" title="Öffnen (⌘O)" onClick={actions.open} />
+              <Btn big icon="open" label="Öffnen" title={isTauri ? 'Öffnen (⌘O): ProjectPlaner-Dateien und MS Project (.mpp, .mpt, XML)' : 'Öffnen (⌘O)'} onClick={actions.open} />
               <Btn big icon="save" label="Speichern" title="Speichern (⌘S)" onClick={() => actions.save()} />
               <Btn big icon="save" label="Speichern unter" onClick={() => actions.save(true)} />
             </Group>

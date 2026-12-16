@@ -84,6 +84,40 @@ export async function openMsProject(): Promise<{ name: string; xml: string } | u
   }
 }
 
+/**
+ * "Öffnen": takes the app's own files and Microsoft Project files alike.
+ * `kind` says how to read the text: as a .wbplan file or as MS Project XML.
+ */
+export async function openAnyProject(): Promise<(OpenedFile & { kind: 'wbplan' | 'mspdi' }) | undefined> {
+  if (!isTauri) {
+    const f = await openText('Projektdateien', ['wbplan', 'xml']);
+    return f && { ...f, kind: /\.xml$/i.test(f.name) ? 'mspdi' : 'wbplan' };
+  }
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const path = await open({
+    multiple: false,
+    filters: [
+      { name: 'Alle Projektdateien', extensions: ['wbplan', 'mpp', 'mpt', 'xml'] },
+      { name: 'ProjectPlaner', extensions: ['wbplan'] },
+      { name: 'Microsoft Project', extensions: ['mpp', 'mpt', 'xml'] },
+    ],
+  });
+  if (typeof path !== 'string') return undefined;
+  const name = baseName(path);
+  if (/\.(mpp|mpt)$/i.test(path)) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    try {
+      return { name, kind: 'mspdi', text: await invoke<string>('convert_mpp', { path }) };
+    } catch (e) {
+      throw new Error(typeof e === 'string' ? e : String(e));
+    }
+  }
+  const { readTextFile } = await import('@tauri-apps/plugin-fs');
+  const text = await readTextFile(path);
+  // only the app's own file keeps its path, so that "Speichern" never overwrites a Project file
+  return /\.xml$/i.test(path) ? { name, kind: 'mspdi', text } : { name, path, kind: 'wbplan', text };
+}
+
 export interface UpdateInfo {
   version: string;
   install: () => Promise<void>;
