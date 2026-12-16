@@ -13,7 +13,7 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 | Nr. | Codename | Meilenstein | Ergebnis | Stand |
 |---|---|---|---|---|
 | M0 | Moabit | Grundgerüst | Pläne anlegen, rechnen, als Gantt und in Bahnen sehen, mit MS Project austauschen | ✅ |
-| M1 | Wedding | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ◐ (Version 0.3) |
+| M1 | Wedding | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ✅ |
 | M2 | Kreuzberg | Drucken und PDF | Ein Plan lässt sich an Bauherr und Firmen herausgeben | ☐ |
 | M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ |
 | M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ◐ |
@@ -62,41 +62,46 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 
 ---
 
-## M1 „Wedding“ – Tabelle wie in MS Project
+## M1 „Wedding“ – Tabelle wie in MS Project ✅
 
-Ziel: Die tägliche Arbeit in der Vorgangstabelle fühlt sich an wie in MS Project.
+Ziel: Die tägliche Arbeit in der Vorgangstabelle fühlt sich an wie in MS Project. Stand: Version 0.4.
 
 **Bearbeiten**
 - ✅ Kopieren, Ausschneiden, Einfügen von ganzen Vorgängen; Text aus Excel in Zellen einfügen, Zeilen nach Excel kopieren
-- ◐ Ausfüllen nach unten (⌘D vorhanden; Ziehpunkt offen)
-- ☐ Zeilen mit der Maus verschieben
-- ☐ Mehrere Zellen markieren und gemeinsam ändern
-- ◐ Suchen (⌘F, Eingabe springt zum nächsten Treffer); offen: Ersetzen, „Gehe zu“ Vorgangsnummer oder Datum
+- ✅ Ausfüllen nach unten (Ziehpunkt an der aktiven Zelle, ⌘D)
+- ✅ Zeilen mit der Maus verschieben (an der Zeilennummer ziehen)
+- ✅ Einen Wert in alle markierten Zeilen übernehmen (⌘Eingabe)
+- ✅ Suchen (⌘F), Suchen und Ersetzen (⌥⌘F oder Strg+H), „Gehe zu“ Vorgangsnummer oder Datum (F5 oder ⌘G)
 - ✅ Kontextmenü (Rechtsklick) in Tabelle, Diagramm und Bahnenansicht
 - ✅ Zum Vorgang scrollen (Diagramm springt zum Balken)
-- ◐ Tastenkürzel wie MS Project (vorhanden: Einfg, Entf, F2, Alt+Umschalt+Pfeil, ⌘F2, ⌘C/X/V, ⌘D, ⌘A, ⌘F)
+- ✅ Tastenkürzel wie MS Project (Einfg, Entf, F2, F5, Alt+Umschalt+Pfeil, ⌘F2, ⌘C/X/V, ⌘D, ⌘A, ⌘F, Pos1/Ende)
 
 **Spalten**
-- ◐ Spalten einfügen, ausblenden, verschieben, Breite ändern (Rechtsklick auf den Spaltenkopf); offen: umbenennen, mit der Maus verschieben
-- ◐ Weitere Felder: PSP-Code, Gliederungsebene, Nachfolger, Gesamtpuffer, freier Puffer, spätester Anfang und Ende, Einschränkung, Stichtag, Bereich, Notizen, Abweichung zum Terminstand; offen: Priorität, Erstellt am
-- ☐ Benutzerdefinierte Felder (Text, Zahl, Datum, Kennzeichen, Auswahlliste, Ampel)
-- ◐ Tabellen umschalten (Eingabe, Bau, Berechnete Termine, Überwachung, Einschränkungen); offen: eigene Tabellen speichern, Kosten und Arbeit (mit M8)
+- ✅ Spalten einfügen, ausblenden, umbenennen, Breite ändern, mit der Maus verschieben
+- ✅ Weitere Felder: PSP-Code, Gliederungsebene, Nachfolger, Gesamtpuffer, freier Puffer, spätester Anfang und Ende, Einschränkung, Stichtag, Priorität, Erstellt am, Unterbrechung, Bereich, Notizen, Abweichung zum Terminstand
+- ✅ Eigene Felder je Plan (Text, Zahl, Datum, Kennzeichen, Auswahlliste, Ampel)
+- ✅ Tabellen umschalten (Eingabe, Bau, Berechnete Termine, Überwachung, Einschränkungen) und eigene speichern; Tabellen für Kosten und Arbeit kommen mit M8
 
 **Ordnen**
-- ◐ Filter vordefiniert (kritisch, Meilensteine, Sammelvorgänge, offen, verspätet, je Gewerk und Leistungsphase u. a.); offen: eigene Filter, AutoFilter in den Spaltenköpfen
+- ✅ Filter: vordefiniert, eigene aus Bedingungen, AutoFilter über den Spaltenkopf
 - ✅ Gruppieren (nach Gewerk, Leistungsphase, Bereich, Ressource, kritisch, Fortschritt)
 - ✅ Sortieren nach jeder Spalte (Rechtsklick auf den Spaltenkopf)
-- ☐ Hervorheben statt filtern
+- ✅ Hervorheben statt filtern
 - ✅ Gliederungsebene 1–9 anzeigen, alle Teilvorgänge ein-/ausblenden
 - ✅ Projektsammelvorgang (Zeile 0)
 
 **Vorgänge**
 - ✅ Periodische Vorgänge (z. B. Baubesprechung jeden Dienstag)
-- ☐ Vorgang unterbrechen (Unterbrechung im Balken)
+- ✅ Vorgang unterbrechen (Pause im Balken, Dauer bleibt)
 - ✅ Vorgang deaktivieren (bleibt sichtbar, rechnet nicht mit)
-- ◐ Hyperlink oder Dateipfad am Vorgang, öffnet per Klick; offen: mehrere Anhänge
+- ✅ Hyperlink und weitere Links oder Dateien am Vorgang, öffnen per Klick
 - ✅ Verknüpfen durch Ziehen von Balken zu Balken; Verknüpfung per Doppelklick auf den Pfeil bearbeiten
-- ☐ Vorgänger und Nachfolger im Dialog als Tabelle
+- ✅ Vorgänger und Nachfolger im Dialog als Tabelle
+
+**Bekannte Grenzen**
+- Unterbrechungen und eigene Felder stehen nur in der `.wbplan`-Datei. Im MS-Project-XML fehlen sie noch (Austausch: M3).
+- Eigene Tabellen und eigene Filter sind persönliche Einstellungen auf diesem Rechner, nicht Teil der Plan-Datei.
+- Große Pläne: Tabelle und Diagramm zeichnen nur den sichtbaren Ausschnitt; mit 600 Vorgängen im Browser gemessen, auf dem Mac noch nicht.
 
 🏁 **Meilenstein M1 „Wedding“:** Ein Plan mit 500 Vorgängen lässt sich ohne Maus-Umwege so schnell bearbeiten wie in MS Project.
 
@@ -137,13 +142,17 @@ Ziel: In jedem Fall dieselben Termine wie MS Project.
 
 **Berechnung**
 - ☐ Rückwärtsrechnung ab Projektende
-- ☐ Freier Puffer, Anfangs- und Endpuffer
+- ◐ Freier Puffer vorhanden; offen: Anfangs- und Endpuffer
 - ☐ Vorgangsarten: feste Dauer, feste Arbeit, feste Einheiten; leistungsgesteuert
 - ☐ Mehrere kritische Wege, Schwelle für „kritisch“ einstellbar
 - ☐ Berechnung ein-/ausschalten (manuell neu berechnen)
 - ☐ Vorgangspfad hervorheben: Vorgänger, steuernde Vorgänger, Nachfolger, beeinflusste Nachfolger
 - ☐ Vorgangsinspektor: „Warum liegt dieser Vorgang hier?“
 - ☐ Warnungen und Vorschläge bei manuell geplanten Vorgängen
+
+**Austausch mit MS Project**
+- ☐ Unterbrochene Vorgänge aus mpp/XML lesen und ins XML schreiben
+- ☐ Eigene Felder auf die benutzerdefinierten Felder von MS Project abbilden (Text, Zahl, Datum, Kennzeichen)
 
 **Mehrere Projekte**
 - ☐ Teilprojekte einfügen (Masterprojekt)

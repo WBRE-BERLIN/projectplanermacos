@@ -144,6 +144,7 @@ export function exportMspdi(p: Project): string {
     tag('CalendarUID', -1);
     tag('Manual', t.manual ? 1 : 0);
     tag('Active', t.inactive ? 0 : 1);
+    tag('Priority', t.priority ?? 500);
     if (t.link) {
       tag('Hyperlink', t.link);
       tag('HyperlinkAddress', t.link);
@@ -275,6 +276,7 @@ export function importMspdi(xml: string): Project {
     t.actualStart = dateOf(s.ActualStart);
     t.notes = String(s.Notes ?? '');
     if (String(s.Active) === '0') t.inactive = true;
+    if (s.Priority !== undefined && Number.isFinite(+s.Priority) && +s.Priority !== 500) t.priority = +s.Priority;
     if (s.HyperlinkAddress) t.link = String(s.HyperlinkAddress);
     t.resources = (assigned.get(String(s.UID)) ?? []).join('; ');
     for (const l of asArray<any>(s.PredecessorLink)) {

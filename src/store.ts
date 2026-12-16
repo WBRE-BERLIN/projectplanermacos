@@ -3,7 +3,7 @@ import { deserialize, newProject, serialize } from './core/ops';
 import { schedule } from './core/scheduler';
 import { hoaiTemplate } from './core/templates';
 import type { Project, Task } from './core/types';
-import type { GroupBy } from './ui/rows';
+import type { CustomFilter, GroupBy } from './ui/rows';
 
 export type View = 'gantt' | 'lanes';
 export type LaneGroup = 'gewerk' | 'lph' | 'summary' | 'bereich';
@@ -14,11 +14,24 @@ export type Dialog =
   | { type: 'staende' }
   | { type: 'recurring' }
   | { type: 'link'; pred: number; succ: number }
+  | { type: 'split'; id: number }
+  | { type: 'replace' }
+  | { type: 'customFields' }
+  | { type: 'filter' }
+  /** asks for one line of text; `ok` returns a message when the text is not acceptable */
+  | { type: 'prompt'; title: string; label: string; value: string; ok: (text: string) => string | void }
   | null;
 
 export interface ColState {
   key: string;
   width: number;
+  /** own heading instead of the field's name */
+  title?: string;
+}
+
+export interface SavedTable {
+  name: string;
+  columns: ColState[];
 }
 
 export interface MenuItem {
@@ -69,6 +82,14 @@ export interface AppState {
   group: GroupBy;
   sort: { key: string; dir: 1 | -1 } | null;
   projectSummary: boolean;
+  /** show everything and mark what the filter finds, instead of hiding the rest */
+  highlight: boolean;
+  /** AutoFilter: column key → the value its cells must show */
+  colFilters: Record<string, string>;
+  customFilters: CustomFilter[];
+  tables: SavedTable[];
+  /** Asks the chart to bring a date into view. */
+  scrollDate: { day: number; n: number } | null;
   menu: { x: number; y: number; items: MenuItem[] } | null;
   /** Tasks copied or cut inside the app, with the text that went to the system clipboard. */
   clipboard: { tasks: Task[]; text: string } | null;
@@ -79,6 +100,8 @@ export interface AppState {
 export const ZOOMS = [1, 2, 4, 8, 14, 24, 36];
 const AUTOSAVE_KEY = 'projectplaner.autosave';
 const COLUMNS_KEY = 'projectplaner.columns';
+const TABLES_KEY = 'projectplaner.tables';
+const FILTERS_KEY = 'projectplaner.filters';
 
 function savedColumns(): ColState[] {
   try {
@@ -88,6 +111,34 @@ function savedColumns(): ColState[] {
     // fall through to the default
   }
   return DEFAULT_COLUMNS;
+}
+
+function saved<T>(key: string): T[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+function remember(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // not being able to remember a personal setting is harmless
+  }
+}
+
+/** Own tables and filters are personal settings, kept across plans. */
+export function setTables(tables: SavedTable[]) {
+  remember(TABLES_KEY, tables);
+  set({ tables });
+}
+
+export function setCustomFilters(customFilters: CustomFilter[]) {
+  remember(FILTERS_KEY, customFilters);
+  set({ customFilters });
 }
 
 /** Column layout is a personal setting, kept across plans. */
@@ -132,6 +183,11 @@ function initial(): AppState {
     group: 'none',
     sort: null,
     projectSummary: false,
+    highlight: false,
+    colFilters: {},
+    customFilters: saved<CustomFilter>(FILTERS_KEY),
+    tables: saved<SavedTable>(TABLES_KEY),
+    scrollDate: null,
     menu: null,
     clipboard: null,
     scrollTo: null,
@@ -222,6 +278,7 @@ export function load(project: Project, fileName: string, filePath?: string) {
     filter: 'all',
     group: 'none',
     sort: null,
+    colFilters: {},
     fileName,
     filePath,
     dirty: false,

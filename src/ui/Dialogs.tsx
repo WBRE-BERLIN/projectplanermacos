@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { BUNDESLAENDER, getCal, holidays } from '../core/calendar';
 import { day, fmt, fromIso, toIso, ymd } from '../core/dates';
-import { addRecurring, addTerminstand, deleteTerminstand, formatPreds, parsePreds, restoreTerminstand, setLink, updateTask } from '../core/ops';
+import { LIGHTS } from '../core/custom';
+import { addRecurring, addTerminstand, deleteTerminstand, restoreTerminstand, setLink } from '../core/ops';
 import { schedule } from '../core/scheduler';
-import type { ConstraintType, LinkType, Segment, Task } from '../core/types';
+import type { ConstraintType, CustomValue, LinkType, Segment, Task } from '../core/types';
 import { CONSTRAINT_DE, LINK_DE, LPH_NAMES } from '../core/types';
 import { apply, set, useApp } from '../store';
 
-function Modal({ title, children, onClose, footer, wide }: { title: string; children: React.ReactNode; onClose: () => void; footer: React.ReactNode; wide?: boolean }) {
+export function Modal({ title, children, onClose, footer, wide }: { title: string; children: React.ReactNode; onClose: () => void; footer: React.ReactNode; wide?: boolean }) {
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-label={title} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
@@ -24,24 +25,89 @@ function Modal({ title, children, onClose, footer, wide }: { title: string; chil
   );
 }
 
-const Field = ({ label, children, span }: { label: string; children: React.ReactNode; span?: number }) => (
+export const Field = ({ label, children, span }: { label: string; children: React.ReactNode; span?: number }) => (
   <label className="field" style={span ? { gridColumn: `span ${span}` } : undefined}>
     <span>{label}</span>
     {children}
   </label>
 );
 
-const DateInput = ({ value, onChange, disabled }: { value?: number; onChange: (v: number | undefined) => void; disabled?: boolean }) => (
+export const DateInput = ({ value, onChange, disabled }: { value?: number; onChange: (v: number | undefined) => void; disabled?: boolean }) => (
   <input type="date" disabled={disabled} value={value === undefined ? '' : toIso(value)} onChange={(e) => onChange(e.target.value ? fromIso(e.target.value) : undefined)} />
 );
+
+const LINK_NAMES: Record<LinkType, string> = {
+  FS: 'Ende-Anfang (EA)',
+  SS: 'Anfang-Anfang (AA)',
+  FF: 'Ende-Ende (EE)',
+  SF: 'Anfang-Ende (AE)',
+};
+
+interface LinkRow {
+  nr: string;
+  type: LinkType;
+  lag: number;
+}
+
+/** Predecessors or successors as a small table: row number, name, type, lag. */
+function LinkTable({ title, rows, onChange, names, own }: { title: string; rows: LinkRow[]; onChange: (rows: LinkRow[]) => void; names: string[]; own: number }) {
+  const up = (i: number, patch: Partial<LinkRow>) => onChange(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="link-table">
+      <b>{title}</b>
+      {rows.length > 0 && (
+        <div className="link-row head">
+          <span>Nr.</span>
+          <span>Vorgangsname</span>
+          <span>Art</span>
+          <span>Zeitabstand (Tage)</span>
+          <span />
+        </div>
+      )}
+      {rows.map((r, i) => {
+        const n = +r.nr;
+        const name = r.nr.trim() === '' ? '' : n === own ? 'der Vorgang selbst' : (names[n - 1] ?? 'gibt es nicht');
+        return (
+          <div className="link-row" key={i}>
+            <input type="number" min={1} aria-label={`${title} Nr.`} value={r.nr} onChange={(e) => up(i, { nr: e.target.value })} />
+            <span className={`link-name${names[n - 1] === undefined || n === own ? ' bad' : ''}`}>{name}</span>
+            <select value={r.type} onChange={(e) => up(i, { type: e.target.value as LinkType })}>
+              {(Object.keys(LINK_DE) as LinkType[]).map((k) => (
+                <option key={k} value={k}>
+                  {LINK_NAMES[k]}
+                </option>
+              ))}
+            </select>
+            <input type="number" value={r.lag} onChange={(e) => up(i, { lag: Math.round(+e.target.value) || 0 })} />
+            <button title="Verknüpfung entfernen" onClick={() => onChange(rows.filter((_, k) => k !== i))}>
+              ×
+            </button>
+          </div>
+        );
+      })}
+      <button onClick={() => onChange([...rows, { nr: '', type: 'FS', lag: 0 }])}>+ {title === 'Vorgänger' ? 'Vorgänger' : 'Nachfolger'}</button>
+    </div>
+  );
+}
+
+const TASK_TABS = ['Allgemein', 'Vorgänger und Nachfolger', 'Segmente', 'Weitere'] as const;
 
 /** "Informationen zum Vorgang" */
 export function TaskDialog({ id }: { id: number }) {
   const app = useApp();
   const p = app.project;
   const original = p.tasks.find((t) => t.id === id);
-  const [t, setT] = useState<Task | undefined>(original ? { ...original, segments: original.segments?.map((s) => ({ ...s })) } : undefined);
-  const [preds, setPreds] = useState(original ? formatPreds(original, p.tasks) : '');
+  const rowOf = (taskId: number) => String(p.tasks.findIndex((x) => x.id === taskId) + 1);
+  const [t, setT] = useState<Task | undefined>(original ? { ...original, segments: original.segments?.map((s) => ({ ...s })), custom: { ...(original.custom ?? {}) } } : undefined);
+  const [preds, setPreds] = useState<LinkRow[]>((original?.preds ?? []).map((l) => ({ nr: rowOf(l.pred), type: l.type, lag: l.lag })));
+  const [succs, setSuccs] = useState<LinkRow[]>(
+    p.tasks.flatMap((x) => {
+      const l = x.preds.find((k) => k.pred === id);
+      return l ? [{ nr: rowOf(x.id), type: l.type, lag: l.lag }] : [];
+    }),
+  );
+  const [attachments, setAttachments] = useState((original?.attachments ?? []).join('\n'));
+  const [tab, setTab] = useState<(typeof TASK_TABS)[number]>('Allgemein');
   const [error, setError] = useState('');
   const close = () => set({ dialog: null });
   if (!t || !original) return null;
@@ -50,16 +116,45 @@ export function TaskDialog({ id }: { id: number }) {
   const segTotal = segs.reduce((s, x) => s + x.duration, 0);
   const setSeg = (i: number, patch: Partial<Segment>) => up({ segments: segs.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
   const hasDate = t.constraint !== 'ASAP' && t.constraint !== 'ALAP';
+  const ownRow = +rowOf(id);
+  const names = p.tasks.map((x) => x.name);
+  const fields = p.customFields ?? [];
+  const setCf = (fieldId: string, v: CustomValue | undefined) => {
+    const custom = { ...(t.custom ?? {}) };
+    if (v === undefined || v === '' || v === false) delete custom[fieldId];
+    else custom[fieldId] = v;
+    up({ custom });
+  };
+
+  /** Reads a link table; a string is the complaint. */
+  const read = (rows: LinkRow[], what: string): { id: number; type: LinkType; lag: number }[] | string => {
+    const out: { id: number; type: LinkType; lag: number }[] = [];
+    for (const r of rows) {
+      if (r.nr.trim() === '') continue;
+      const target = p.tasks[+r.nr - 1];
+      if (!target) return `${what}: Einen Vorgang Nr. ${r.nr} gibt es nicht.`;
+      if (target.id === id) return `Ein Vorgang kann nicht sein eigener ${what} sein.`;
+      if (!out.some((x) => x.id === target.id)) out.push({ id: target.id, type: r.type, lag: r.lag });
+    }
+    return out;
+  };
 
   const ok = () => {
-    const links = parsePreds(preds, p.tasks);
-    if (!links) return setError('Vorgänger nicht lesbar. Beispiele: 3 oder 3AA+2t;5');
-    if (links.some((l) => l.pred === id)) return setError('Ein Vorgang kann nicht sein eigener Vorgänger sein.');
-    if (hasDate && t.constraintDate === undefined) return setError('Für diese Einschränkungsart fehlt das Datum.');
+    const before = read(preds, 'Vorgänger');
+    const after = read(succs, 'Nachfolger');
+    const fail = (message: string, where: (typeof TASK_TABS)[number]) => {
+      setTab(where);
+      setError(message);
+    };
+    if (typeof before === 'string') return fail(before, 'Vorgänger und Nachfolger');
+    if (typeof after === 'string') return fail(after, 'Vorgänger und Nachfolger');
+    if (hasDate && t.constraintDate === undefined) return fail('Für diese Einschränkungsart fehlt das Datum.', 'Allgemein');
     const segments = segs.filter((s) => s.name.trim() || s.duration > 0);
+    const files = attachments.split('\n').map((s) => s.trim()).filter(Boolean);
+    const succOf = new Map(after.map((l) => [l.id, l]));
     apply(
       (proj) => {
-        let next = updateTask(proj, id, {
+        const patch: Partial<Task> = {
           name: t.name,
           duration: segments.length ? segments.reduce((s, x) => s + x.duration, 0) : t.duration,
           manual: t.manual,
@@ -77,10 +172,22 @@ export function TaskDialog({ id }: { id: number }) {
           segments: segments.length ? segments : undefined,
           inactive: t.inactive || undefined,
           link: t.link?.trim() || undefined,
-          preds: links,
+          attachments: files.length ? files : undefined,
+          priority: t.priority === undefined || t.priority === 500 ? undefined : t.priority,
+          custom: t.custom && Object.keys(t.custom).length ? t.custom : undefined,
+          preds: before.map((l) => ({ pred: l.id, type: l.type, lag: l.lag })),
+        };
+        // successors live on the other tasks as their predecessors
+        const tasks = proj.tasks.map((x) => {
+          if (x.id === id) return { ...x, ...patch };
+          const want = succOf.get(x.id);
+          const has = x.preds.some((l) => l.pred === id);
+          if (!want && !has) return x;
+          const rest = x.preds.filter((l) => l.pred !== id);
+          return { ...x, preds: want ? [...rest, { pred: id, type: want.type, lag: want.lag }] : rest };
         });
-        if (t.gewerk && !next.gewerke.some((g) => g.name === t.gewerk)) next = { ...next, gewerke: [...next.gewerke, { name: t.gewerk, color: '#4f7fd9' }] };
-        return next;
+        const gewerke = t.gewerk && !proj.gewerke.some((g) => g.name === t.gewerk) ? [...proj.gewerke, { name: t.gewerk, color: '#4f7fd9' }] : proj.gewerke;
+        return schedule({ ...proj, tasks, gewerke });
       },
       { dialog: null },
     );
@@ -101,78 +208,97 @@ export function TaskDialog({ id }: { id: number }) {
         </>
       }
     >
-      <div className="form">
-        <Field label="Name" span={4}>
-          <input autoFocus value={t.name} onChange={(e) => up({ name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && ok()} />
-        </Field>
-        <Field label="Dauer (Arbeitstage)">
-          <input type="number" min={0} disabled={original.summary || segs.length > 0} value={segs.length ? segTotal : t.duration} onChange={(e) => up({ duration: Math.max(0, Math.round(+e.target.value) || 0) })} />
-        </Field>
-        <Field label="% abgeschlossen">
-          <input type="number" min={0} max={100} disabled={original.summary} value={t.percent} onChange={(e) => up({ percent: Math.min(100, Math.max(0, Math.round(+e.target.value) || 0)) })} />
-        </Field>
-        <Field label="Planungsmodus">
-          <select disabled={original.summary} value={t.manual ? 'm' : 'a'} onChange={(e) => up({ manual: e.target.value === 'm' })}>
-            <option value="a">Automatisch geplant</option>
-            <option value="m">Manuell geplant</option>
-          </select>
-        </Field>
-        <Field label={t.manual ? 'Anfang' : 'Anfang (berechnet)'}>
-          <DateInput value={t.start} disabled={!t.manual || original.summary} onChange={(v) => v !== undefined && up({ start: v })} />
-        </Field>
-
-        <Field label="Einschränkungsart" span={2}>
-          <select disabled={original.summary || t.manual} value={t.constraint} onChange={(e) => up({ constraint: e.target.value as ConstraintType })}>
-            {(Object.keys(CONSTRAINT_DE) as ConstraintType[]).map((c) => (
-              <option key={c} value={c}>
-                {CONSTRAINT_DE[c]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Einschränkungstermin">
-          <DateInput value={hasDate ? t.constraintDate : undefined} disabled={!hasDate || original.summary || t.manual} onChange={(v) => up({ constraintDate: v })} />
-        </Field>
-        <Field label="Stichtag">
-          <DateInput value={t.deadline} onChange={(v) => up({ deadline: v })} />
-        </Field>
-
-        {!original.summary && t.percent > 0 && (
-          <Field label="Tatsächlicher Anfang" span={4}>
-            <DateInput value={t.actualStart ?? original.start} onChange={(v) => up({ actualStart: v })} />
+      <div className="dlg-tabs" role="tablist">
+        {TASK_TABS.map((name) => (
+          <button key={name} role="tab" className={tab === name ? 'on' : ''} onClick={() => setTab(name)}>
+            {name}
+            {name === 'Vorgänger und Nachfolger' && preds.length + succs.length > 0 ? ` (${preds.length + succs.length})` : ''}
+            {name === 'Segmente' && segs.length > 0 ? ` (${segs.length})` : ''}
+          </button>
+        ))}
+      </div>
+      {tab === 'Allgemein' && (
+        <div className="form">
+          <Field label="Name" span={4}>
+            <input autoFocus value={t.name} onChange={(e) => up({ name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && ok()} />
           </Field>
-        )}
-        <Field label="Vorgänger (Zeilennr., z. B. 3AA+2t;5)" span={2}>
-          <input value={preds} onChange={(e) => setPreds(e.target.value)} />
-        </Field>
-        <Field label="Ressourcennamen" span={2}>
-          <input value={t.resources} onChange={(e) => up({ resources: e.target.value })} />
-        </Field>
+          <Field label="Dauer (Arbeitstage)">
+            <input type="number" min={0} disabled={original.summary || segs.length > 0} value={segs.length ? segTotal : t.duration} onChange={(e) => up({ duration: Math.max(0, Math.round(+e.target.value) || 0) })} />
+          </Field>
+          <Field label="% abgeschlossen">
+            <input type="number" min={0} max={100} disabled={original.summary} value={t.percent} onChange={(e) => up({ percent: Math.min(100, Math.max(0, Math.round(+e.target.value) || 0)) })} />
+          </Field>
+          <Field label="Planungsmodus">
+            <select disabled={original.summary} value={t.manual ? 'm' : 'a'} onChange={(e) => up({ manual: e.target.value === 'm' })}>
+              <option value="a">Automatisch geplant</option>
+              <option value="m">Manuell geplant</option>
+            </select>
+          </Field>
+          <Field label={t.manual ? 'Anfang' : 'Anfang (berechnet)'}>
+            <DateInput value={t.start} disabled={!t.manual || original.summary} onChange={(v) => v !== undefined && up({ start: v })} />
+          </Field>
 
-        <Field label="Leistungsphase (HOAI)" span={2}>
-          <select value={t.lph ?? ''} onChange={(e) => up({ lph: e.target.value === '' ? undefined : +e.target.value })}>
-            <option value="">–</option>
-            {LPH_NAMES.map((n, i) => (
-              <option key={i} value={i}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Gewerk">
-          <input list="gewerke-dlg" value={t.gewerk ?? ''} onChange={(e) => up({ gewerk: e.target.value })} />
-          <datalist id="gewerke-dlg">
-            {p.gewerke.map((g) => (
-              <option key={g.name} value={g.name} />
-            ))}
-          </datalist>
-        </Field>
-        <Field label="Bereich / Bauabschnitt">
-          <input value={t.bereich ?? ''} onChange={(e) => up({ bereich: e.target.value })} />
-        </Field>
+          <Field label="Einschränkungsart" span={2}>
+            <select disabled={original.summary || t.manual} value={t.constraint} onChange={(e) => up({ constraint: e.target.value as ConstraintType })}>
+              {(Object.keys(CONSTRAINT_DE) as ConstraintType[]).map((c) => (
+                <option key={c} value={c}>
+                  {CONSTRAINT_DE[c]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Einschränkungstermin">
+            <DateInput value={hasDate ? t.constraintDate : undefined} disabled={!hasDate || original.summary || t.manual} onChange={(v) => up({ constraintDate: v })} />
+          </Field>
+          <Field label="Stichtag">
+            <DateInput value={t.deadline} onChange={(v) => up({ deadline: v })} />
+          </Field>
 
-        {!original.summary && (
-          <div className="segments" style={{ gridColumn: 'span 4' }}>
+          {!original.summary && t.percent > 0 && (
+            <Field label="Tatsächlicher Anfang" span={4}>
+              <DateInput value={t.actualStart ?? original.start} onChange={(v) => up({ actualStart: v })} />
+            </Field>
+          )}
+          <Field label="Ressourcennamen" span={2}>
+            <input value={t.resources} onChange={(e) => up({ resources: e.target.value })} />
+          </Field>
+          <Field label="Leistungsphase (HOAI)" span={2}>
+            <select value={t.lph ?? ''} onChange={(e) => up({ lph: e.target.value === '' ? undefined : +e.target.value })}>
+              <option value="">–</option>
+              {LPH_NAMES.map((n, i) => (
+                <option key={i} value={i}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Gewerk" span={2}>
+            <input list="gewerke-dlg" value={t.gewerk ?? ''} onChange={(e) => up({ gewerk: e.target.value })} />
+            <datalist id="gewerke-dlg">
+              {p.gewerke.map((g) => (
+                <option key={g.name} value={g.name} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Bereich / Bauabschnitt" span={2}>
+            <input value={t.bereich ?? ''} onChange={(e) => up({ bereich: e.target.value })} />
+          </Field>
+          <Field label="Notizen" span={4}>
+            <textarea rows={3} value={t.notes} onChange={(e) => up({ notes: e.target.value })} />
+          </Field>
+        </div>
+      )}
+      {tab === 'Vorgänger und Nachfolger' && (
+        <>
+          <LinkTable title="Vorgänger" rows={preds} onChange={setPreds} names={names} own={ownRow} />
+          <LinkTable title="Nachfolger" rows={succs} onChange={setSuccs} names={names} own={ownRow} />
+        </>
+      )}
+      {tab === 'Segmente' &&
+        (original.summary ? (
+          <p className="empty">Ein Sammelvorgang hat keine Segmente.</p>
+        ) : (
+          <div className="segments">
             <div className="seg-head">
               <b>Segmente</b>
               <span>Kleine Planungsschritte innerhalb dieses Vorgangs. Die Dauer des Vorgangs ist ihre Summe{segs.length ? `: ${segTotal} Tage` : ''}.</span>
@@ -201,18 +327,58 @@ export function TaskDialog({ id }: { id: number }) {
               + Segment
             </button>
           </div>
-        )}
-
-        <Field label="Hyperlink (Webadresse oder Dateipfad)" span={3}>
-          <input value={t.link ?? ''} onChange={(e) => up({ link: e.target.value })} />
-        </Field>
-        <label className="check" style={{ alignSelf: 'end', paddingBottom: 6 }} title="Bleibt im Plan sichtbar, rechnet aber nicht mit">
-          <input type="checkbox" checked={!!t.inactive} onChange={(e) => up({ inactive: e.target.checked })} /> Inaktiv
-        </label>
-        <Field label="Notizen" span={4}>
-          <textarea rows={3} value={t.notes} onChange={(e) => up({ notes: e.target.value })} />
-        </Field>
-      </div>
+        ))}
+      {tab === 'Weitere' && (
+        <div className="form">
+          <Field label="Hyperlink (Webadresse oder Dateipfad)" span={3}>
+            <input value={t.link ?? ''} onChange={(e) => up({ link: e.target.value })} />
+          </Field>
+          <Field label="Priorität (0–1000)">
+            <input type="number" min={0} max={1000} value={t.priority ?? 500} onChange={(e) => up({ priority: Math.min(1000, Math.max(0, Math.round(+e.target.value) || 0)) })} />
+          </Field>
+          <Field label="Weitere Links und Dateien (je Zeile einer)" span={4}>
+            <textarea rows={3} value={attachments} onChange={(e) => setAttachments(e.target.value)} />
+          </Field>
+          <label className="check" style={{ gridColumn: 'span 4' }} title="Bleibt im Plan sichtbar, rechnet aber nicht mit">
+            <input type="checkbox" checked={!!t.inactive} onChange={(e) => up({ inactive: e.target.checked })} /> Inaktiv (bleibt sichtbar, rechnet nicht mit)
+          </label>
+          {fields.length > 0 && (
+            <b className="form-head" style={{ gridColumn: 'span 4' }}>
+              Eigene Felder
+            </b>
+          )}
+          {fields.map((f) => {
+            const v = t.custom?.[f.id];
+            return f.type === 'flag' ? (
+              <label className="check" key={f.id} style={{ gridColumn: 'span 2', alignSelf: 'end', paddingBottom: 6 }}>
+                <input type="checkbox" checked={!!v} onChange={(e) => setCf(f.id, e.target.checked)} /> {f.name}
+              </label>
+            ) : (
+              <Field label={f.name} key={f.id} span={2}>
+                {f.type === 'date' ? (
+                  <DateInput value={typeof v === 'number' ? v : undefined} onChange={(d) => setCf(f.id, d)} />
+                ) : f.type === 'number' ? (
+                  <input type="number" value={typeof v === 'number' ? v : ''} onChange={(e) => setCf(f.id, e.target.value === '' ? undefined : +e.target.value)} />
+                ) : f.type === 'list' || f.type === 'light' ? (
+                  <select value={typeof v === 'string' ? v : ''} onChange={(e) => setCf(f.id, e.target.value)}>
+                    <option value="">–</option>
+                    {(f.type === 'light' ? LIGHTS.map(([name]) => name) : (f.options ?? [])).map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input value={typeof v === 'string' ? v : ''} onChange={(e) => setCf(f.id, e.target.value)} />
+                )}
+              </Field>
+            );
+          })}
+          <span className="created" style={{ gridColumn: 'span 4' }}>
+            {original.created !== undefined ? `Erstellt am ${fmt(original.created)}` : ''}
+          </span>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -343,12 +509,6 @@ export function StaendeDialog() {
   );
 }
 
-const LINK_NAMES: Record<LinkType, string> = {
-  FS: 'Ende-Anfang (EA)',
-  SS: 'Anfang-Anfang (AA)',
-  FF: 'Ende-Ende (EE)',
-  SF: 'Anfang-Ende (AE)',
-};
 
 /** "Anordnungsbeziehung": type and lag of one link, or remove it. */
 export function LinkDialog({ pred, succ }: { pred: number; succ: number }) {

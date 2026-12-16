@@ -33,7 +33,10 @@ function List({ items, x, y, close }: { items: MenuItem[]; x: number; y: number;
                 it.run?.();
               }}
             >
-              <span>{it.label}</span>
+              <span>
+                {it.checked !== undefined && <span className="menu-check">{it.checked ? '✓' : ''}</span>}
+                {it.label}
+              </span>
               <span className="menu-hint">{it.items ? '▸' : (it.hint ?? '')}</span>
             </button>
           ),

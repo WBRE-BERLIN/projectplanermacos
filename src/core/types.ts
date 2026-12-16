@@ -17,6 +17,25 @@ export interface Segment {
   duration: number;
 }
 
+/** A pause inside a task: after `after` working days of work, nothing happens for `days` working days. */
+export interface Split {
+  after: number;
+  days: number;
+}
+
+export type CustomType = 'text' | 'number' | 'date' | 'flag' | 'list' | 'light';
+
+/** A field the user has added to the plan, e.g. "Vergabeeinheit" or a traffic light for risks. */
+export interface CustomField {
+  id: string;
+  name: string;
+  type: CustomType;
+  /** Choices of a list field. */
+  options?: string[];
+}
+
+export type CustomValue = string | number | boolean;
+
 export interface Task {
   /** Stable unique id (MS Project: UID). The visible number is the row position. */
   id: number;
@@ -50,6 +69,16 @@ export interface Task {
   inactive?: boolean;
   /** Web address or file link. */
   link?: string;
+  /** Further links and files. */
+  attachments?: string[];
+  /** Interruptions ("Vorgang unterbrechen"). The duration counts the working days only. */
+  splits?: Split[];
+  /** Values of the plan's own fields, by field id. */
+  custom?: Record<string, CustomValue>;
+  /** 0–1000 as in MS Project, 500 when not set. */
+  priority?: number;
+  /** Day the task was added. */
+  created?: number;
 
   // ---- computed by the scheduler ----
   summary?: boolean;
@@ -102,6 +131,7 @@ export interface Project {
   tasks: Task[];
   gewerke: Gewerk[];
   terminstaende: Terminstand[];
+  customFields?: CustomField[];
   nextId: number;
   /** Messages from the last scheduling run, e.g. circular links that were ignored. */
   warnings?: string[];

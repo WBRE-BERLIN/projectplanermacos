@@ -9,7 +9,7 @@ Terminplanung für Bauprojekte auf dem Mac, bedienbar wie MS Project. Gebaut mit
 | Vorgangstabelle wie in MS Project: Eingabe direkt in der Zeile, Dauer als `5t`, `2w`, `1mo`, Vorgänger als `3` oder `3AA+2t`, Gliederung, Sammelvorgänge, Meilensteine | gebaut, im Browser getestet |
 | Terminberechnung: Verknüpfungen EA, AA, EE, AE mit Zeitabstand, Einschränkungsarten, Stichtage, manuell und automatisch geplante Vorgänge, Gesamtpuffer, kritischer Pfad | gebaut, mit Tests |
 | Kalender mit den gesetzlichen Feiertagen aller 16 Bundesländer | gebaut, mit Tests |
-| Tabelle (Version 0.3 „Wedding“): Spalten einfügen, ausblenden, verschieben; Tabellen umschalten; Filter, Gruppieren, Sortieren; Kopieren und Einfügen, auch aus Excel; Kontextmenü; Suchen; periodische und inaktive Vorgänge; Projektsammelvorgang | gebaut, im Browser getestet |
+| Tabelle (M1 „Wedding“, Version 0.4): Spalten frei wählbar, eigene Felder, eigene Tabellen und Filter, Gruppieren, Sortieren, Zwischenablage auch mit Excel, Zeilen und Spalten mit der Maus verschieben, Suchen und Ersetzen, periodische, inaktive und unterbrochene Vorgänge | gebaut, im Browser getestet |
 | Gantt-Diagramm: Balken verschieben und verlängern, Verknüpfungspfeile, Zoom von Tagen bis Quartalen | gebaut, im Browser getestet |
 | Bahnenansicht: eine Zeile je Gewerk, Leistungsphase, Sammelvorgang oder Bereich, Vorgänge nebeneinander | gebaut, im Browser getestet |
 | Segmente: kleine Planungsschritte innerhalb eines Vorgangs | gebaut, im Browser getestet |

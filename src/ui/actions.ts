@@ -1,12 +1,16 @@
 import { exportMspdi, importMspdi } from '../core/mspdi';
 import {
   addLink, deleteTasks, deserialize, indent, insertTask, linkTasks, moveTask, pasteTasks, serialize, setPercent,
-  showOutlineLevel, unlinkTasks, updateTasks, withSubtrees,
+  clearSplits, replaceText, showOutlineLevel, TEXT_FIELDS, unlinkTasks, updateTasks, withSubtrees,
 } from '../core/ops';
+import { parseDate, today } from '../core/dates';
 import { projectFinish } from '../core/scheduler';
 import { hoaiTemplate } from '../core/templates';
 import { isTauri, openAnyProject, openMsProject, saveText } from '../files';
 import { apply, getState, load, newBlank, set, ZOOMS, type MenuItem } from '../store';
+
+type TextKey = (typeof TEXT_FIELDS)[number][0];
+const todayDay = () => today();
 
 function confirmDiscard(): boolean {
   return !getState().dirty || window.confirm('Ungespeicherte Änderungen verwerfen?');
@@ -143,6 +147,76 @@ export const actions = {
       if (web) await opener.openUrl(web);
       else await opener.openPath(link);
     }),
+  /**
+   * Selects the next task that contains the text, in all text fields or in one.
+   * A hit inside a collapsed summary or outside the filter is made visible.
+   */
+  find: (text: string, dir: 1 | -1 = 1, key?: TextKey): boolean => {
+    const q = text.trim().toLocaleLowerCase('de');
+    if (!q) return false;
+    const s = getState();
+    const tasks = s.project.tasks;
+    const keys = key ? [key] : TEXT_FIELDS.map(([k]) => k);
+    const from = tasks.findIndex((t) => t.id === s.selection[0]);
+    for (let k = 1; k <= tasks.length; k++) {
+      const t = tasks[(((from < 0 && dir === -1 ? 0 : from) + dir * k) % tasks.length + tasks.length) % tasks.length];
+      if (keys.some((f) => (t[f] ?? '').toLocaleLowerCase('de').includes(q))) {
+        if (!s.highlight && (s.filter !== 'all' || s.group !== 'none' || Object.keys(s.colFilters).length)) set({ filter: 'all', group: 'none', colFilters: {} });
+        actions.reveal(t.id);
+        set({ selection: [t.id], message: undefined });
+        actions.scrollTo(t.id);
+        return true;
+      }
+    }
+    set({ message: `„${text.trim()}“ wurde nicht gefunden.` });
+    return false;
+  },
+  /** Replaces in the selected task if it contains the text, then moves on to the next hit. Returns the number replaced. */
+  replaceOne: (text: string, replacement: string, key: TextKey): number => {
+    const s = getState();
+    let count = 0;
+    if (s.selection.length === 1) {
+      apply((p) => {
+        const r = replaceText(p, key, text.trim(), replacement, s.selection);
+        count = r.count;
+        return r.project;
+      });
+    }
+    actions.find(text, 1, key);
+    return count;
+  },
+  replaceAll: (text: string, replacement: string, key: TextKey): number => {
+    let count = 0;
+    apply((p) => {
+      const r = replaceText(p, key, text.trim(), replacement);
+      count = r.count;
+      return r.project;
+    });
+    return count;
+  },
+  /** "Gehe zu": a row number selects that task, a date scrolls the chart there. */
+  goTo: (text: string): string | void => {
+    const s = getState();
+    const t = text.trim();
+    if (/^\d+$/.test(t)) {
+      const task = s.project.tasks[+t - 1];
+      if (!task) return `Es gibt keinen Vorgang Nr. ${t}.`;
+      actions.reveal(task.id);
+      set({ selection: [task.id], view: 'gantt' });
+      actions.scrollTo(task.id);
+      return;
+    }
+    const d = t.toLowerCase() === 'heute' ? todayDay() : parseDate(t);
+    if (d === undefined) return 'Bitte eine Vorgangsnummer, ein Datum (z. B. 14.12.2026) oder „heute“ eingeben.';
+    set({ scrollDate: { day: d, n: (s.scrollDate?.n ?? 0) + 1 } });
+  },
+  askGoTo: () =>
+    set({ dialog: { type: 'prompt', title: 'Gehe zu', label: 'Vorgangsnummer, Datum oder „heute“', value: '', ok: (text) => actions.goTo(text) } }),
+  split: () => {
+    const sel = getState().selection;
+    if (sel.length) set({ dialog: { type: 'split', id: sel[0] } });
+  },
+  clearSplits: () => apply((p) => clearSplits(p, getState().selection)),
   info: () => {
     const sel = getState().selection;
     if (sel.length) set({ dialog: { type: 'task', id: sel[0] } });
@@ -182,7 +256,8 @@ export function taskMenu(): MenuItem[] {
     { label: 'Verknüpfung aufheben', disabled: !n, run: actions.unlink },
     {},
     { label: allOff ? 'Aktivieren' : 'Deaktivieren', disabled: !n, run: () => actions.setInactive(!allOff) },
-    { label: 'Zum Vorgang scrollen', disabled: !n, run: () => actions.scrollTo() },
+    { label: 'Vorgang unterbrechen …', disabled: n !== 1 || !!sel[0]?.summary || (sel[0]?.duration ?? 0) < 2, run: actions.split },
+    { label: 'Zum Vorgang scrollen', hint: '⌘⇧F5', disabled: !n, run: () => actions.scrollTo() },
     { label: 'Informationen …', disabled: !n, run: actions.info },
   ];
 }

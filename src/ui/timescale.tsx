@@ -16,9 +16,14 @@ export interface Scale {
 }
 
 /** The visible time range: the plan with some room before and after, aligned to Mondays. */
+/** Where the plan begins on screen: the first task, not the project start, which in imported files can lie years earlier. */
+export function firstDay(project: Project): number {
+  return project.tasks.length ? project.tasks.reduce((m, t) => Math.min(m, t.start), Infinity) : project.start;
+}
+
 export function makeScale(project: Project, px: number, extra: Task[] = []): Scale {
-  let min = project.start;
-  let max = project.start + 30;
+  let min = firstDay(project);
+  let max = min + 30;
   for (const t of [...project.tasks, ...extra]) {
     if (t.start < min) min = t.start;
     if (t.finish > max) max = t.finish;

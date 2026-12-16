@@ -1,7 +1,7 @@
 import { getCal } from './calendar';
 import { day, parseDuration, today, ymd } from './dates';
-import { parents, schedule } from './scheduler';
-import type { Link, LinkType, Project, Task, Terminstand } from './types';
+import { leafDuration, parents, pauseDays, schedule, validSplits } from './scheduler';
+import type { Link, LinkType, Project, Split, Task, Terminstand } from './types';
 import { LINK_DE } from './types';
 
 export const DEFAULT_GEWERKE = [
@@ -165,7 +165,7 @@ export function setFinish(p: Project, id: number, date: number): Project {
   const t = p.tasks.find((x) => x.id === id);
   if (!t || t.summary) return p;
   if (t.manual) {
-    const d = getCal(p.calendar).workdaysBetween(t.start, date);
+    const d = getCal(p.calendar).workdaysBetween(t.start, date) - pauseDays(t);
     return updateTask(p, id, { duration: Math.max(0, d), segments: undefined });
   }
   return updateTask(p, id, { constraint: 'FNET', constraintDate: date });
@@ -175,7 +175,7 @@ export function setFinish(p: Project, id: number, date: number): Project {
 export function setDurationByFinish(p: Project, id: number, date: number): Project {
   const t = p.tasks.find((x) => x.id === id);
   if (!t || t.summary) return p;
-  const d = Math.max(1, getCal(p.calendar).workdaysBetween(t.start, date));
+  const d = Math.max(1, getCal(p.calendar).workdaysBetween(t.start, date) - pauseDays(t));
   return setDuration(p, id, d);
 }
 
@@ -196,7 +196,7 @@ export function setDuration(p: Project, id: number, duration: number): Project {
 export function insertTask(p: Project, index: number, patch: Partial<Task> = {}): { project: Project; id: number } {
   const at = Math.min(Math.max(index, 0), p.tasks.length);
   const level = p.tasks[at]?.level ?? p.tasks[at - 1]?.level ?? 1;
-  const task = { ...blankTask(p.nextId, level, p.start), ...patch, id: p.nextId };
+  const task = { ...blankTask(p.nextId, level, p.start), created: today(), ...patch, id: p.nextId };
   const tasks = [...p.tasks.slice(0, at), task, ...p.tasks.slice(at)];
   return { project: withTasks(p, tasks, { nextId: p.nextId + 1 }), id: task.id };
 }
@@ -205,7 +205,7 @@ export function insertTask(p: Project, index: number, patch: Partial<Task> = {})
 export function appendTask(p: Project, patch: Partial<Task>): { project: Project; id: number } {
   const last = p.tasks[p.tasks.length - 1];
   const level = last ? (last.summary ? last.level + 1 : last.level) : 1;
-  const task = { ...blankTask(p.nextId, level, p.start), ...patch, id: p.nextId };
+  const task = { ...blankTask(p.nextId, level, p.start), created: today(), ...patch, id: p.nextId };
   return { project: withTasks(p, [...p.tasks, task], { nextId: p.nextId + 1 }), id: task.id };
 }
 
@@ -391,6 +391,7 @@ export function pasteTasks(p: Project, index: number, tasks: Task[]): { project:
     id: newId.get(t.id)!,
     level: t.level + shift,
     segments: t.segments?.map((s) => ({ ...s })),
+    created: today(),
     preds: t.preds.filter((l) => newId.has(l.pred) || exists.has(l.pred)).map((l) => ({ ...l, pred: newId.get(l.pred) ?? l.pred })),
   }));
   const all = [...p.tasks.slice(0, at), ...copies, ...p.tasks.slice(at)];
@@ -432,4 +433,70 @@ export function formatSuccs(task: Task, tasks: Task[]): string {
     out.push(`${i + 1}${type}${lag}`);
   });
   return out.join(';');
+}
+
+// ---------- moving rows, interruptions, replacing text ----------
+
+/**
+ * Moves the given tasks (with everything below them) so that they stand before row `index`.
+ * They take the outline level of the row they displace; ids and links stay.
+ */
+export function moveTasks(p: Project, ids: number[], index: number): Project {
+  const block = withSubtrees(p, ids);
+  if (!block.length) return p;
+  const moving = new Set(block.map((t) => t.id));
+  const at = Math.min(Math.max(index, 0), p.tasks.length);
+  // the row the block lands in front of; one of the moved rows is no target
+  let anchor = at;
+  while (anchor < p.tasks.length && moving.has(p.tasks[anchor].id)) anchor++;
+  const before = p.tasks.slice(0, anchor).filter((t) => !moving.has(t.id));
+  const after = p.tasks.slice(anchor).filter((t) => !moving.has(t.id));
+  const targetLevel = after[0]?.level ?? before[before.length - 1]?.level ?? 1;
+  const shift = targetLevel - Math.min(...block.map((t) => t.level));
+  const next = [...before, ...block.map((t) => ({ ...t, level: t.level + shift })), ...after];
+  if (next.every((t, i) => t.id === p.tasks[i].id && t.level === p.tasks[i].level)) return p;
+  return withTasks(p, next);
+}
+
+/** Interrupts a task after `after` working days for `days` working days. */
+export function addSplit(p: Project, id: number, after: number, days: number): Project | string {
+  const t = p.tasks.find((x) => x.id === id);
+  if (!t || t.summary) return 'Ein Sammelvorgang lässt sich nicht unterbrechen.';
+  const work = leafDuration(t);
+  if (work < 2) return 'Der Vorgang ist zu kurz, um ihn zu unterbrechen.';
+  if (!(after > 0 && after < work)) return `Die Unterbrechung muss nach 1 bis ${work - 1} Arbeitstagen beginnen.`;
+  if (!(days > 0)) return 'Die Unterbrechung dauert mindestens einen Arbeitstag.';
+  const splits: Split[] = [...validSplits(t).filter((s) => s.after !== after), { after, days }];
+  return updateTask(p, id, { splits });
+}
+
+export function clearSplits(p: Project, ids: number[]): Project {
+  return updateTasks(p, ids, { splits: undefined });
+}
+
+export const TEXT_FIELDS: [('name' | 'resources' | 'gewerk' | 'bereich' | 'notes'), string][] = [
+  ['name', 'Vorgangsname'],
+  ['resources', 'Ressourcennamen'],
+  ['gewerk', 'Gewerk'],
+  ['bereich', 'Bereich'],
+  ['notes', 'Notizen'],
+];
+
+/** Replaces text in one field, ignoring case. `ids` limits it to those tasks. */
+export function replaceText(p: Project, key: (typeof TEXT_FIELDS)[number][0], find: string, replacement: string, ids?: number[]): { project: Project; count: number } {
+  if (!find) return { project: p, count: 0 };
+  const re = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  let count = 0;
+  const tasks = p.tasks.map((t) => {
+    if (ids && !ids.includes(t.id)) return t;
+    const old = (t[key] ?? '') as string;
+    const next = old.replace(re, () => replacement);
+    if (next === old) return t;
+    count++;
+    return { ...t, [key]: key === 'gewerk' || key === 'bereich' ? next || undefined : next };
+  });
+  if (!count) return { project: p, count };
+  const names = new Set(p.gewerke.map((g) => g.name));
+  const added = key === 'gewerk' ? [...new Set(tasks.map((t) => t.gewerk).filter((g): g is string => !!g && !names.has(g)))].map((name) => ({ name, color: '#4f7fd9' })) : [];
+  return { project: withTasks(p, tasks, { gewerke: [...p.gewerke, ...added] }), count };
 }

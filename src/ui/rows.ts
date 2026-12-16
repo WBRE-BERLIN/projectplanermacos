@@ -1,11 +1,12 @@
 import { today } from '../core/dates';
+import { display, kindOf, numeric, parseNumeric } from './fields';
 import { parents } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
 import { LPH_COLORS, LPH_NAMES } from '../core/types';
 
 /** One line of the table: a task, the header of a group, or the project summary. */
 export type Row =
-  | { kind: 'task'; index: number; task: Task; depth: number }
+  | { kind: 'task'; index: number; task: Task; depth: number; hit?: boolean }
   | { kind: 'group'; key: string; label: string; count: number; color?: string }
   | { kind: 'project' };
 
@@ -17,6 +18,51 @@ export interface RowOptions {
   group: GroupBy;
   sort: { key: string; dir: 1 | -1 } | null;
   projectSummary: boolean;
+  highlight?: boolean;
+  colFilters?: Record<string, string>;
+  customFilters?: CustomFilter[];
+}
+
+export type FilterOp = 'contains' | 'eq' | 'ne' | 'gt' | 'lt' | 'empty' | 'notempty';
+
+export const FILTER_OPS: [FilterOp, string][] = [
+  ['contains', 'enthält'],
+  ['eq', 'ist gleich'],
+  ['ne', 'ist ungleich'],
+  ['gt', 'ist größer / später als'],
+  ['lt', 'ist kleiner / früher als'],
+  ['empty', 'ist leer'],
+  ['notempty', 'ist nicht leer'],
+];
+
+/** A filter the user has put together: conditions on columns, all or any of which must hold. */
+export interface CustomFilter {
+  name: string;
+  any: boolean;
+  conds: { key: string; op: FilterOp; value: string }[];
+}
+
+function condHolds(t: Task, c: CustomFilter['conds'][number], p: Project): boolean {
+  const text = display(t, c.key, p);
+  if (c.op === 'empty') return text === '';
+  if (c.op === 'notempty') return text !== '';
+  const want = c.value.trim();
+  if (kindOf(c.key, p) !== 'text') {
+    const a = numeric(t, c.key, p);
+    const b = parseNumeric(c.key, p, want);
+    if (b === undefined) return false;
+    if (a === undefined) return c.op === 'ne';
+    return c.op === 'gt' ? a > b : c.op === 'lt' ? a < b : c.op === 'ne' ? a !== b : a === b;
+  }
+  const a = text.toLocaleLowerCase('de');
+  const b = want.toLocaleLowerCase('de');
+  return c.op === 'contains' ? a.includes(b) : c.op === 'eq' ? a === b : c.op === 'ne' ? a !== b : c.op === 'gt' ? a.localeCompare(b, 'de') > 0 : a.localeCompare(b, 'de') < 0;
+}
+
+export function customMatches(t: Task, f: CustomFilter, p: Project): boolean {
+  const conds = f.conds.filter((c) => c.key);
+  if (!conds.length) return true;
+  return f.any ? conds.some((c) => condHolds(t, c, p)) : conds.every((c) => condHolds(t, c, p));
 }
 
 export const FILTERS: [string, string][] = [
@@ -69,25 +115,11 @@ export function successorSet(p: Project): Set<number> {
   return s;
 }
 
-/** The value a column sorts by. */
-export function sortValue(t: Task, key: string, row: number): string | number {
-  switch (key) {
-    case 'name': return t.name.toLocaleLowerCase('de');
-    case 'duration': return t.duration;
-    case 'start': return t.start;
-    case 'finish': return t.finish;
-    case 'percent': return t.percent;
-    case 'slack': return t.slack ?? 0;
-    case 'freeSlack': return t.freeSlack ?? 0;
-    case 'lph': return t.lph ?? 99;
-    case 'gewerk': return (t.gewerk ?? '￿').toLocaleLowerCase('de');
-    case 'bereich': return (t.bereich ?? '￿').toLocaleLowerCase('de');
-    case 'resources': return (t.resources || '￿').toLocaleLowerCase('de');
-    case 'lateStart': return t.lateStart ?? 0;
-    case 'lateFinish': return t.lateFinish ?? 0;
-    case 'deadline': return t.deadline ?? Infinity;
-    default: return row;
-  }
+/** The value a column sorts by: dates and numbers by value, everything else by its text; empty cells last. */
+export function sortValue(t: Task, key: string, p: Project): string | number {
+  if (kindOf(key, p) !== 'text') return numeric(t, key, p) ?? Infinity;
+  const text = display(t, key, p);
+  return text ? text.toLocaleLowerCase('de') : '\uffff';
 }
 
 function groupOf(t: Task, by: GroupBy, p: Project): { key: string; label: string; order: number; color?: string } {
@@ -120,12 +152,21 @@ export function buildRows(p: Project, o: RowOptions): Row[] {
   const rows: Row[] = [];
   if (o.projectSummary) rows.push({ kind: 'project' });
   const hasSucc = successorSet(p);
-  const filtered = o.filter !== 'all';
-  const pass = tasks.map((t) => !filtered || matches(t, o.filter, p, hasSucc));
+  const colFilters = Object.entries(o.colFilters ?? {});
+  const custom = o.filter.startsWith('custom:') ? o.customFilters?.find((f) => f.name === o.filter.slice(7)) : undefined;
+  const active = o.filter !== 'all' || colFilters.length > 0;
+  const found = tasks.map(
+    (t) =>
+      (custom ? customMatches(t, custom, p) : matches(t, o.filter, p, hasSucc)) && colFilters.every(([key, value]) => display(t, key, p) === value),
+  );
+  // highlighting shows every task and only marks the hits
+  const filtered = active && !o.highlight;
+  const pass = tasks.map((_, i) => !filtered || found[i]);
+  const hit = (i: number) => (active && o.highlight ? found[i] : undefined);
   const cmp = (a: number, b: number) => {
     if (!o.sort) return a - b;
-    const va = sortValue(tasks[a], o.sort.key, a);
-    const vb = sortValue(tasks[b], o.sort.key, b);
+    const va = sortValue(tasks[a], o.sort.key, p);
+    const vb = sortValue(tasks[b], o.sort.key, p);
     return (va < vb ? -1 : va > vb ? 1 : a - b) * o.sort.dir || a - b;
   };
 
@@ -142,7 +183,7 @@ export function buildRows(p: Project, o: RowOptions): Row[] {
       .sort((a, b) => a[1].order - b[1].order || a[1].label.localeCompare(b[1].label, 'de'))
       .forEach(([key, g]) => {
         rows.push({ kind: 'group', key, label: g.label, count: g.items.length, color: g.color });
-        for (const i of g.items.sort(cmp)) rows.push({ kind: 'task', index: i, task: tasks[i], depth: 1 });
+        for (const i of g.items.sort(cmp)) rows.push({ kind: 'task', index: i, task: tasks[i], depth: 1, hit: hit(i) });
       });
     return rows;
   }
@@ -159,7 +200,7 @@ export function buildRows(p: Project, o: RowOptions): Row[] {
   const walk = (list: number[]) => {
     for (const i of [...list].sort(cmp)) {
       if (!keep[i]) continue;
-      rows.push({ kind: 'task', index: i, task: tasks[i], depth: tasks[i].level });
+      rows.push({ kind: 'task', index: i, task: tasks[i], depth: tasks[i].level, hit: hit(i) });
       if (!tasks[i].collapsed) walk(kids[i]);
     }
   };

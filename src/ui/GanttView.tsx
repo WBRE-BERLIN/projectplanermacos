@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { projectFinish } from '../core/scheduler';
+import { projectFinish, validSplits, workParts } from '../core/scheduler';
 import { getCal } from '../core/calendar';
 import { fmt, fmtDuration } from '../core/dates';
 import { setDurationByFinish, setStart } from '../core/ops';
@@ -8,8 +8,11 @@ import { apply, getState, set, useApp } from '../store';
 import { actions, taskMenu } from './actions';
 import { buildRows } from './rows';
 import { BLANK_ROWS, ROW_H, TaskGrid } from './TaskGrid';
-import { HEAD_H, makeScale, taskColor, TimeGrid, TimeHeader, type Scale } from './timescale';
+import { firstDay, HEAD_H, makeScale, taskColor, TimeGrid, TimeHeader, type Scale } from './timescale';
 import { useBarDrag } from './useBarDrag';
+
+/** Rows drawn above and below the visible part. */
+const OVERSCAN = 40;
 
 interface Box {
   x1: number;
@@ -63,8 +66,8 @@ export function GanttView() {
   const p = app.project;
   const cal = useMemo(() => getCal(p.calendar), [p.calendar]);
   const rows = useMemo(
-    () => buildRows(p, { filter: app.filter, group: app.group, sort: app.sort, projectSummary: app.projectSummary }),
-    [p, app.filter, app.group, app.sort, app.projectSummary],
+    () => buildRows(p, { filter: app.filter, group: app.group, sort: app.sort, projectSummary: app.projectSummary, highlight: app.highlight, colFilters: app.colFilters, customFilters: app.customFilters }),
+    [p, app.filter, app.group, app.sort, app.projectSummary, app.highlight, app.colFilters, app.customFilters],
   );
   const compare = app.compareId === undefined ? undefined : p.terminstaende.find((t) => t.id === app.compareId);
   const compareMap = useMemo(() => new Map((compare?.tasks ?? []).map((t) => [t.id, t])), [compare]);
@@ -91,15 +94,38 @@ export function GanttView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.scrollTo]);
 
+  // "Gehe zu" a date
+  useEffect(() => {
+    const el = chartRef.current;
+    if (el && app.scrollDate) el.scrollLeft = Math.max(0, scale.x(app.scrollDate.day) - 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.scrollDate]);
+
   // scroll to the project start once, and again when the zoom changes
   useEffect(() => {
     const el = chartRef.current;
-    if (el) el.scrollLeft = Math.max(0, scale.x(p.start) - 30);
+    if (el) el.scrollLeft = Math.max(0, scale.x(firstDay(p)) - 30);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.zoom, scale.origin]);
 
+  // Only the rows near the visible part are drawn, so that large plans stay quick.
+  const [win, setWin] = useState({ first: 0, last: 120 });
+  const updateWin = useCallback(() => {
+    const el = chartRef.current;
+    if (!el) return;
+    const first = Math.max(0, Math.floor(el.scrollTop / ROW_H) - OVERSCAN);
+    const last = Math.ceil((el.scrollTop + el.clientHeight) / ROW_H) + OVERSCAN;
+    // move the window only after a good part of the margin is used up
+    setWin((w) => (Math.abs(w.first - first) >= OVERSCAN / 2 || Math.abs(w.last - last) >= OVERSCAN / 2 || (first === 0 && w.first !== 0) ? { first, last } : w));
+  }, []);
+  useEffect(() => {
+    updateWin();
+    window.addEventListener('resize', updateWin);
+    return () => window.removeEventListener('resize', updateWin);
+  }, [updateWin]);
   const onChartScroll = () => {
     if (gridRef.current && chartRef.current) gridRef.current.scrollTop = chartRef.current.scrollTop;
+    updateWin();
   };
   const ensureRow = useCallback((row: number) => {
     const el = chartRef.current;
@@ -156,14 +182,37 @@ export function GanttView() {
     if (!getState().selection.includes(id)) set({ selection: [id] });
     set({ menu: { x: e.clientX, y: e.clientY, items: taskMenu() } });
   };
+  const addLinks = (t: Task, row: number) => {
+    for (const l of t.preds) {
+      const pr = rowOf.get(l.pred);
+      // a link is drawn when any part of it can be in view
+      if (pr === undefined || Math.max(row, pr) < win.first || Math.min(row, pr) > win.last) continue;
+      const pt = p.tasks.find((x) => x.id === l.pred);
+      if (!pt) continue;
+      const { d, head } = linkPath(barBox(pt, scale, pr), barBox(t, scale, row), l.type);
+      const c = app.showCritical && t.critical && pt.critical;
+      links.push(
+        <g key={`${l.pred}-${t.id}`} className={`link${c ? ' crit' : ''}${t.inactive || pt.inactive ? ' inactive' : ''}`} onDoubleClick={() => set({ dialog: { type: 'link', pred: l.pred, succ: t.id } })}>
+          <title>{`${pt.name} → ${t.name}\nDoppelklick: Verknüpfung bearbeiten`}</title>
+          <path d={d} className="hit" />
+          <path d={d} />
+          <polygon points={head} />
+        </g>,
+      );
+    }
+  };
   rows.forEach((r, row) => {
     const top = row * ROW_H;
+    if (row < win.first || row > win.last) {
+      if (r.kind === 'task') addLinks(r.task, row);
+      return;
+    }
     if (r.kind === 'group') {
       bars.push(<rect key={`g${r.key}`} x={0} y={top} width={scale.width} height={ROW_H} className="group-band" />);
       return;
     }
     if (r.kind === 'project') {
-      const x1 = scale.x(p.start);
+      const x1 = scale.x(firstDay(p));
       const x2 = scale.x(projectFinish(p) + 1);
       const y = top + 9;
       bars.push(
@@ -184,6 +233,7 @@ export function GanttView() {
     const barH = compare ? 11 : 14;
     const tip = `${t.name}\n${fmt(t.start)} – ${fmt(t.finish)} · ${fmtDuration(t.duration)}${t.gewerk ? `\nGewerk: ${t.gewerk}` : ''}${t.slack !== undefined && !t.summary ? `\nGesamtpuffer: ${t.slack}t` : ''}`;
 
+    if (r.hit) bars.push(<rect key={`h${t.id}`} x={0} y={top} width={scale.width} height={ROW_H} className="row-hl" />);
     if (selected) bars.push(<rect key={`s${t.id}`} x={0} y={top} width={scale.width} height={ROW_H} className="row-sel" />);
 
     if (base) {
@@ -225,9 +275,11 @@ export function GanttView() {
       const x = scale.x(t.start + moveBy);
       const w = Math.max(3, (t.finish + 1 - t.start + growBy) * scale.px);
       const color = crit ? '#d64545' : taskColor(t, p, app.colorBy);
+      // an interrupted task is drawn as its working stretches, joined by a dotted line
+      const parts = validSplits(t).length && dragging?.mode !== 'resize' ? workParts(t, cal) : null;
       // segment boundaries inside the bar, by working days
       const seg: React.ReactNode[] = [];
-      if (t.segments && t.segments.length > 1 && !dragging) {
+      if (t.segments && t.segments.length > 1 && !dragging && !parts) {
         let pt = cal.atOrAfter(t.start);
         t.segments.slice(0, -1).forEach((sg) => {
           pt += sg.duration;
@@ -238,8 +290,18 @@ export function GanttView() {
       bars.push(
         <g key={t.id} className={`bar task-bar${selected ? ' selected' : ''}${t.manual ? ' manual' : ''}${off}`} onContextMenu={(e) => openMenu(e, t.id)} onDoubleClick={() => set({ dialog: { type: 'task', id: t.id } })}>
           <title>{tip}</title>
-          <rect x={x} y={barY} width={w} height={barH} rx={3} fill={color} className="bar-body" onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} />
-          {t.percent > 0 && <rect x={x} y={barY + barH / 2 - 2} width={w * (t.percent / 100)} height={4} className="progress" pointerEvents="none" />}
+          {parts ? (
+            <>
+              <line x1={x} x2={x + w} y1={barY + barH / 2} y2={barY + barH / 2} className="split-line" stroke={color} />
+              <rect x={x} y={barY} width={w} height={barH} className="split-hit" onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} />
+              {parts.map((part, i) => (
+                <rect key={i} x={scale.x(part.start + moveBy)} y={barY} width={Math.max(3, (part.finish + 1 - part.start) * scale.px)} height={barH} rx={3} fill={color} className="bar-body" onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} />
+              ))}
+            </>
+          ) : (
+            <rect x={x} y={barY} width={w} height={barH} rx={3} fill={color} className="bar-body" onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} />
+          )}
+          {t.percent > 0 && !parts && <rect x={x} y={barY + barH / 2 - 2} width={w * (t.percent / 100)} height={4} className="progress" pointerEvents="none" />}
           {seg}
           <rect x={x + w - 5} y={barY} width={7} height={barH} className="resize-handle" onPointerDown={(e) => begin(e, t.id, 'resize')} />
           {t.resources && scale.px >= 4 && (
@@ -260,21 +322,7 @@ export function GanttView() {
       }
     }
 
-    for (const l of t.preds) {
-      const pr = rowOf.get(l.pred);
-      const pt = p.tasks.find((x) => x.id === l.pred);
-      if (pr === undefined || !pt) continue;
-      const { d, head } = linkPath(barBox(pt, scale, pr), barBox(t, scale, row), l.type);
-      const c = app.showCritical && t.critical && pt.critical;
-      links.push(
-        <g key={`${l.pred}-${t.id}`} className={`link${c ? ' crit' : ''}${t.inactive || pt.inactive ? ' inactive' : ''}`} onDoubleClick={() => set({ dialog: { type: 'link', pred: l.pred, succ: t.id } })}>
-          <title>{`${pt.name} → ${t.name}\nDoppelklick: Verknüpfung bearbeiten`}</title>
-          <path d={d} className="hit" />
-          <path d={d} />
-          <polygon points={head} />
-        </g>,
-      );
-    }
+    addLinks(t, row);
   });
 
   // while a link is being dragged: a line from the source bar to the pointer
@@ -299,7 +347,7 @@ export function GanttView() {
     <div className="gantt-view">
       <div className="grid-pane" style={{ width: gridW }}>
         <div className="grid-scroll" ref={gridRef} onWheel={(e) => { if (chartRef.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) chartRef.current.scrollTop += e.deltaY; }}>
-          <TaskGrid rows={rows} ensureRow={ensureRow} variance={variance} base={(t) => compareMap.get(t.id)} />
+          <TaskGrid rows={rows} range={win} ensureRow={ensureRow} variance={variance} base={(t) => compareMap.get(t.id)} />
         </div>
       </div>
       <div className="splitter" onPointerDown={startSplit} />
@@ -307,9 +355,7 @@ export function GanttView() {
         <TimeHeader scale={scale} cal={cal} />
         <svg ref={svgRef} width={scale.width} height={height} className="chart" onPointerDown={() => set({ selection: [] })}>
           <TimeGrid scale={scale} cal={cal} height={height} />
-          {rows.map((_, r) => (
-            <line key={r} x1={0} x2={scale.width} y1={(r + 1) * ROW_H - 0.5} y2={(r + 1) * ROW_H - 0.5} className="rowline" />
-          ))}
+          {rows.map((_, r) => (r < win.first || r > win.last ? null : <line key={r} x1={0} x2={scale.width} y1={(r + 1) * ROW_H - 0.5} y2={(r + 1) * ROW_H - 0.5} className="rowline" />))}
           {bars}
           <g className="links">{links}</g>
           {linkLine}

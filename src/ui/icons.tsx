@@ -36,6 +36,10 @@ const PATHS: Record<string, string> = {
   recurring: 'M4 9a6 6 0 0 1 10.5-3.5M16 11a6 6 0 0 1-10.5 3.5M14.5 2.5v3h-3M5.5 17.5v-3h3',
   goto: 'M3 10h10m-3.5-3.5L13 10l-3.5 3.5M16.5 4v12',
   inactive: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM4.7 4.7l10.6 10.6',
+  split: 'M2.5 7.5h5.5v5H2.5zM12 7.5h5.5v5H12zM9 10h2',
+  replace: 'M3 6h9m-3-3 3 3-3 3M17 14H8m3-3-3 3 3 3',
+  fields: 'M3 4h14v12H3zM3 8h14M8 4v12M13 4v12',
+  search: 'M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM13 13l4 4',
   today: 'M3.5 5h13v11.5h-13zM3.5 8.5h13M7 3v3.5M13 3v3.5M10 11v3',
 };
 

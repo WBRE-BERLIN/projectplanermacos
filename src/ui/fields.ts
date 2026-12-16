@@ -1,0 +1,226 @@
+import { customField, customText, parseCustom, setCustom } from '../core/custom';
+import { fmt, fmtDuration, fmtLong, parseDate, parseDuration } from '../core/dates';
+import { formatPreds, formatSuccs, parsePreds, setDuration, setFinish, setPercent, setStart, updateTask } from '../core/ops';
+import { pauseDays } from '../core/scheduler';
+import type { Project, Task } from '../core/types';
+import { CONSTRAINT_DE } from '../core/types';
+import { DEFAULT_COLUMNS, type ColState } from '../store';
+
+export interface Field {
+  title: string;
+  width: number;
+  align?: 'right' | 'center';
+  hint?: string;
+  editable?: boolean;
+}
+
+/** Every column the table can show. */
+export const FIELDS: Record<string, Field> = {
+  info: { title: 'ⓘ', width: 46, align: 'center', hint: 'Indikatoren' },
+  mode: { title: 'Modus', width: 52, align: 'center', hint: 'Vorgangsmodus: automatisch oder manuell geplant (Klick wechselt)' },
+  name: { title: 'Vorgangsname', width: 290, editable: true },
+  duration: { title: 'Dauer', width: 78, editable: true },
+  start: { title: 'Anfang', width: 98, editable: true },
+  finish: { title: 'Ende', width: 98, editable: true },
+  preds: { title: 'Vorgänger', width: 96, editable: true, hint: 'z. B. 3 oder 3AA+2t (EA, AA, EE, AE)' },
+  succs: { title: 'Nachfolger', width: 96 },
+  resources: { title: 'Ressourcennamen', width: 140, editable: true },
+  percent: { title: '% Abg.', width: 60, align: 'right', editable: true },
+  lph: { title: 'LPH', width: 48, align: 'center', editable: true, hint: 'HOAI-Leistungsphase 0–9' },
+  gewerk: { title: 'Gewerk', width: 130, editable: true },
+  bereich: { title: 'Bereich', width: 120, editable: true },
+  wbs: { title: 'PSP-Code', width: 76 },
+  level: { title: 'Gliederungsebene', width: 70, align: 'right' },
+  priority: { title: 'Priorität', width: 76, align: 'right', editable: true, hint: 'Priorität 0–1000, Standard 500' },
+  created: { title: 'Erstellt am', width: 98 },
+  pause: { title: 'Unterbrechung', width: 100, align: 'right', hint: 'Arbeitstage, die der Vorgang unterbrochen ist' },
+  slack: { title: 'Gesamtpuffer', width: 96, align: 'right' },
+  freeSlack: { title: 'Freier Puffer', width: 96, align: 'right' },
+  lateStart: { title: 'Spätester Anfang', width: 118 },
+  lateFinish: { title: 'Spätestes Ende', width: 118 },
+  constraint: { title: 'Einschränkungsart', width: 170 },
+  constraintDate: { title: 'Einschränkungstermin', width: 140 },
+  deadline: { title: 'Stichtag', width: 98, editable: true },
+  notes: { title: 'Notizen', width: 200, editable: true },
+  link: { title: 'Hyperlink', width: 180, editable: true },
+  baseStart: { title: 'Anfang (Terminstand)', width: 140, hint: 'Anfang im gewählten Terminstand' },
+  baseFinish: { title: 'Ende (Terminstand)', width: 130, hint: 'Ende im gewählten Terminstand' },
+  variance: { title: 'Abw. Ende', width: 80, align: 'right', hint: 'Abweichung des Endes zum gewählten Terminstand in Arbeitstagen' },
+};
+
+const cols = (...keys: string[]): ColState[] => keys.map((key) => ({ key, width: FIELDS[key].width }));
+
+/** Ready-made column sets, as the "Tabellen" of MS Project. */
+export const TABLES: [string, ColState[]][] = [
+  ['Eingabe', DEFAULT_COLUMNS],
+  ['Bau', cols('info', 'name', 'lph', 'gewerk', 'bereich', 'duration', 'start', 'finish', 'preds')],
+  ['Berechnete Termine', cols('name', 'start', 'finish', 'lateStart', 'lateFinish', 'freeSlack', 'slack')],
+  ['Überwachung', cols('info', 'name', 'percent', 'start', 'finish', 'baseStart', 'baseFinish', 'variance')],
+  ['Einschränkungen', cols('name', 'duration', 'constraint', 'constraintDate', 'deadline', 'start', 'finish')],
+];
+
+export const days = (n: number | undefined) => (n === undefined ? '' : `${n} t`);
+
+export function display(t: Task, key: string, p: Project): string {
+  switch (key) {
+    case 'name': return t.name;
+    case 'duration': return fmtDuration(t.duration);
+    case 'start': return fmt(t.start);
+    case 'finish': return fmt(t.finish);
+    case 'preds': return formatPreds(t, p.tasks);
+    case 'succs': return formatSuccs(t, p.tasks);
+    case 'resources': return t.resources;
+    case 'lph': return t.lph === undefined ? '' : String(t.lph);
+    case 'gewerk': return t.gewerk ?? '';
+    case 'bereich': return t.bereich ?? '';
+    case 'percent': return `${t.percent}%`;
+    case 'wbs': return t.wbs ?? '';
+    case 'level': return String(t.level);
+    case 'priority': return String(t.priority ?? 500);
+    case 'created': return fmt(t.created);
+    case 'pause': return t.summary || !pauseDays(t) ? '' : days(pauseDays(t));
+    case 'slack': return days(t.slack);
+    case 'freeSlack': return days(t.freeSlack);
+    case 'lateStart': return fmt(t.lateStart);
+    case 'lateFinish': return fmt(t.lateFinish);
+    case 'constraint': return t.summary ? '' : CONSTRAINT_DE[t.constraint];
+    case 'constraintDate': return t.summary || t.constraint === 'ASAP' || t.constraint === 'ALAP' ? '' : fmt(t.constraintDate);
+    case 'deadline': return fmt(t.deadline);
+    case 'notes': return t.notes;
+    case 'link': return t.link ?? '';
+    default: {
+      const f = customField(p, key);
+      return f ? customText(f, t.custom?.[f.id]) : '';
+    }
+  }
+}
+
+export function editText(t: Task, key: string, p: Project): string {
+  if (key === 'start') return fmtLong(t.start);
+  if (key === 'finish') return fmtLong(t.finish);
+  if (key === 'deadline') return t.deadline === undefined ? '' : fmtLong(t.deadline);
+  if (key === 'duration') return `${t.duration}t`;
+  if (key === 'percent') return String(t.percent);
+  const f = customField(p, key);
+  if (f) return customText(f, t.custom?.[f.id], true);
+  return display(t, key, p);
+}
+
+/** Applies typed text to a cell. Returns the new project or an error message. */
+export function commitCell(p: Project, id: number, key: string, raw: string): Project | string {
+  const t = p.tasks.find((x) => x.id === id);
+  if (!t) return p;
+  const text = raw.trim();
+  switch (key) {
+    case 'name':
+      return updateTask(p, id, { name: text });
+    case 'duration': {
+      if (t.summary) return 'Die Dauer eines Sammelvorgangs ergibt sich aus seinen Teilvorgängen.';
+      const d = parseDuration(text);
+      return d === undefined ? 'Dauer nicht lesbar. Beispiele: 5t, 2w, 1mo, 0 für einen Meilenstein.' : setDuration(p, id, d);
+    }
+    case 'start':
+    case 'finish': {
+      if (t.summary) return 'Die Termine eines Sammelvorgangs ergeben sich aus seinen Teilvorgängen.';
+      const d = parseDate(text);
+      if (d === undefined) return 'Datum nicht lesbar. Beispiel: 14.12.2026';
+      return key === 'start' ? setStart(p, id, d) : setFinish(p, id, d);
+    }
+    case 'deadline': {
+      if (text === '') return updateTask(p, id, { deadline: undefined });
+      const d = parseDate(text);
+      return d === undefined ? 'Datum nicht lesbar. Beispiel: 14.12.2026' : updateTask(p, id, { deadline: d });
+    }
+    case 'preds': {
+      const links = parsePreds(text, p.tasks);
+      if (!links) return 'Vorgänger nicht lesbar. Beispiele: 3 oder 3AA+2t;5 (EA, AA, EE, AE).';
+      if (links.some((l) => l.pred === id)) return 'Ein Vorgang kann nicht sein eigener Vorgänger sein.';
+      return updateTask(p, id, { preds: links });
+    }
+    case 'resources':
+      return updateTask(p, id, { resources: text });
+    case 'notes':
+      return updateTask(p, id, { notes: text });
+    case 'link':
+      return updateTask(p, id, { link: text || undefined });
+    case 'bereich':
+      return updateTask(p, id, { bereich: text || undefined });
+    case 'lph': {
+      if (text === '') return updateTask(p, id, { lph: undefined });
+      const n = +text;
+      return Number.isInteger(n) && n >= 0 && n <= 9 ? updateTask(p, id, { lph: n }) : 'Leistungsphase: 0 bis 9.';
+    }
+    case 'gewerk': {
+      const next = updateTask(p, id, { gewerk: text || undefined });
+      if (text && !next.gewerke.some((g) => g.name === text)) return { ...next, gewerke: [...next.gewerke, { name: text, color: '#4f7fd9' }] };
+      return next;
+    }
+    case 'priority': {
+      if (text === '') return updateTask(p, id, { priority: undefined });
+      const n = +text;
+      return Number.isInteger(n) && n >= 0 && n <= 1000 ? updateTask(p, id, { priority: n === 500 ? undefined : n }) : 'Priorität: 0 bis 1000.';
+    }
+    case 'percent': {
+      const n = parseFloat(text.replace('%', '').replace(',', '.'));
+      return Number.isFinite(n) ? setPercent(p, [id], Math.min(100, Math.max(0, Math.round(n)))) : 'Zahl zwischen 0 und 100.';
+    }
+  }
+  const f = customField(p, key);
+  if (f) {
+    const r = parseCustom(f, text);
+    if ('error' in r) return r.error;
+    return updateTask(p, id, { custom: setCustom(t, f.id, r.value).custom });
+  }
+  return p;
+}
+
+/** The definition of a column: a built-in field or one of the plan's own fields. */
+export function fieldDef(key: string, p: Project): Field | undefined {
+  if (FIELDS[key]) return FIELDS[key];
+  const f = customField(p, key);
+  if (!f) return undefined;
+  return {
+    title: f.name,
+    width: f.type === 'flag' || f.type === 'light' ? 70 : 120,
+    align: f.type === 'number' ? 'right' : f.type === 'flag' || f.type === 'light' ? 'center' : undefined,
+    editable: true,
+    hint: `Eigenes Feld (${f.type === 'list' ? `Auswahl: ${(f.options ?? []).join(', ')}` : f.type === 'light' ? 'Ampel: grün, gelb, rot' : f.type === 'flag' ? 'Ja/Nein' : f.type === 'date' ? 'Datum' : f.type === 'number' ? 'Zahl' : 'Text'})`,
+  };
+}
+
+const DATE_KEYS = new Set(['start', 'finish', 'deadline', 'lateStart', 'lateFinish', 'created', 'constraintDate']);
+const NUM_KEYS = new Set(['duration', 'percent', 'slack', 'freeSlack', 'lph', 'level', 'priority', 'pause']);
+
+/** How a column compares: as a date, a number, or text. */
+export function kindOf(key: string, p: Project): 'date' | 'number' | 'text' {
+  if (DATE_KEYS.has(key)) return 'date';
+  if (NUM_KEYS.has(key)) return 'number';
+  const f = customField(p, key);
+  return f?.type === 'date' ? 'date' : f?.type === 'number' ? 'number' : 'text';
+}
+
+/** The value of a date or number column; undefined when the task has none. */
+export function numeric(t: Task, key: string, p: Project): number | undefined {
+  switch (key) {
+    case 'pause': return pauseDays(t);
+    case 'priority': return t.priority ?? 500;
+    case 'constraintDate': return t.constraint === 'ASAP' || t.constraint === 'ALAP' ? undefined : t.constraintDate;
+  }
+  const f = customField(p, key);
+  if (f) {
+    const v = t.custom?.[f.id];
+    return typeof v === 'number' ? v : undefined;
+  }
+  const v = (t as unknown as Record<string, unknown>)[key];
+  return typeof v === 'number' ? v : undefined;
+}
+
+/** Reads text typed for a comparison with a date or number column. */
+export function parseNumeric(key: string, p: Project, text: string): number | undefined {
+  if (kindOf(key, p) === 'date') return parseDate(text);
+  if (key === 'duration' || key === 'slack' || key === 'freeSlack' || key === 'pause') return parseDuration(text);
+  const n = parseFloat(text.replace('%', '').replace(',', '.'));
+  return Number.isFinite(n) ? n : undefined;
+}
+
+

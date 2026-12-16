@@ -7,8 +7,8 @@ import type { Project, Task } from '../core/types';
 import { LPH_COLORS, LPH_NAMES } from '../core/types';
 import { apply, getState, set, useApp, type LaneGroup } from '../store';
 import { taskMenu } from './actions';
-import { matches, successorSet } from './rows';
-import { makeScale, taskColor, textOn, TimeGrid, TimeHeader } from './timescale';
+import { customMatches, matches, successorSet, type CustomFilter } from './rows';
+import { firstDay, makeScale, taskColor, textOn, TimeGrid, TimeHeader } from './timescale';
 import { useBarDrag } from './useBarDrag';
 
 const LANE_H = 28;
@@ -25,12 +25,12 @@ interface Group {
 }
 
 /** Sorts tasks into groups, and inside each group packs them side by side into as few lanes as possible. */
-function buildGroups(p: Project, by: LaneGroup, px: number, filter: string): Group[] {
+function buildGroups(p: Project, by: LaneGroup, px: number, filter: string, custom: CustomFilter | undefined): Group[] {
   const par = parents(p.tasks);
   const hasSucc = successorSet(p);
   const map = new Map<string, { label: string; color?: string; order: number; tasks: Task[] }>();
   p.tasks.forEach((t, i) => {
-    if (t.summary || (filter !== 'all' && !matches(t, filter, p, hasSucc))) return;
+    if (t.summary || (filter !== 'all' && !(custom ? customMatches(t, custom, p) : matches(t, filter, p, hasSucc)))) return;
     let key: string;
     let label: string;
     let color: string | undefined;
@@ -98,12 +98,13 @@ export function LaneView() {
   const p = app.project;
   const cal = useMemo(() => getCal(p.calendar), [p.calendar]);
   const scale = useMemo(() => makeScale(p, app.zoom), [p, app.zoom]);
-  const groups = useMemo(() => buildGroups(p, app.laneGroup, app.zoom, app.filter), [p, app.laneGroup, app.zoom, app.filter]);
+  const custom = app.filter.startsWith('custom:') ? app.customFilters.find((f) => f.name === app.filter.slice(7)) : undefined;
+  const groups = useMemo(() => buildGroups(p, app.laneGroup, app.zoom, app.filter, custom), [p, app.laneGroup, app.zoom, app.filter, custom]);
   const height = Math.max(groups.reduce((s, g) => s + g.height, 0), window.innerHeight);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (ref.current) ref.current.scrollLeft = Math.max(0, scale.x(p.start) - 30);
+    if (ref.current) ref.current.scrollLeft = Math.max(0, scale.x(firstDay(p)) - 30);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.zoom, scale.origin]);
 

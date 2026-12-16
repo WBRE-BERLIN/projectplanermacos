@@ -1,5 +1,6 @@
 import { getCal } from './calendar';
-import type { Link, LinkType, Project, Task } from './types';
+import type { Cal } from './calendar';
+import type { Link, LinkType, Project, Split, Task } from './types';
 
 interface Eff {
   from: number;
@@ -12,6 +13,37 @@ interface Eff {
 export function leafDuration(t: Task): number {
   if (t.segments && t.segments.length) return t.segments.reduce((s, x) => s + Math.max(0, x.duration), 0);
   return Math.max(0, Math.round(t.duration) || 0);
+}
+
+/** The interruptions that fall inside the task, in order. */
+export function validSplits(t: Task): Split[] {
+  const work = leafDuration(t);
+  const seen = new Set<number>();
+  return (t.splits ?? [])
+    .map((s) => ({ after: Math.round(s.after), days: Math.round(s.days) }))
+    .filter((s) => s.after > 0 && s.after < work && s.days > 0 && !seen.has(s.after) && !!seen.add(s.after))
+    .sort((a, b) => a.after - b.after);
+}
+
+/** Working days a task stands still between its start and its finish. */
+export function pauseDays(t: Task): number {
+  return validSplits(t).reduce((s, x) => s + x.days, 0);
+}
+
+/** The stretches in which an interrupted task is worked on, as first and last day. */
+export function workParts(t: Task, cal: Cal): { start: number; finish: number }[] {
+  const splits = validSplits(t);
+  if (!splits.length) return [{ start: t.start, finish: t.finish }];
+  const parts: { start: number; finish: number }[] = [];
+  let pt = cal.atOrAfter(t.start);
+  let done = 0;
+  for (const s of [...splits, { after: leafDuration(t), days: 0 }]) {
+    const len = s.after - done;
+    parts.push({ start: cal.dayOf(pt), finish: cal.dayOf(pt + len - 1) });
+    pt += len + s.days;
+    done = s.after;
+  }
+  return parts;
 }
 
 /** Parent index of every task, from the outline levels. -1 = top level. */
@@ -62,7 +94,9 @@ export function schedule(project: Project): Project {
     return out;
   };
 
-  const dur = tasks.map((t, i) => (isSummary[i] ? 0 : leafDuration(t)));
+  const work = tasks.map((t, i) => (isSummary[i] ? 0 : leafDuration(t)));
+  // what the calculation moves around: the working days plus the interruptions
+  const dur = work.map((w, i) => (isSummary[i] ? 0 : w + pauseDays(tasks[i])));
 
   // A task is out of the calculation when it or one of its summaries is inactive.
   const off = tasks.map(() => false);
@@ -274,12 +308,12 @@ export function schedule(project: Project): Project {
       t.msEnd = false;
       t.manual = false;
       const leaves = leavesOf(i);
-      const total = leaves.reduce((a, c) => a + dur[c], 0);
+      const total = leaves.reduce((a, c) => a + work[c], 0);
       t.percent = total
-        ? Math.round(leaves.reduce((a, c) => a + dur[c] * tasks[c].percent, 0) / total)
+        ? Math.round(leaves.reduce((a, c) => a + work[c] * tasks[c].percent, 0) / total)
         : Math.round(leaves.reduce((a, c) => a + tasks[c].percent, 0) / leaves.length);
     } else {
-      t.duration = dur[i];
+      t.duration = work[i];
       if (dur[i] > 0) {
         t.finish = cal.dayOf(e[i] - 1);
         t.msEnd = false;

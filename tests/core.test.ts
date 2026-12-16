@@ -255,3 +255,43 @@ describe('table features', () => {
     expect(fmt(q.tasks[2].start)).toBe('Di 22.12.26');
   });
 });
+
+describe('M1 additions', () => {
+  it('interrupts a task and keeps the working days', async () => {
+    const { addSplit, moveTasks, replaceText } = await import('../src/core/ops');
+    const { workParts } = await import('../src/core/scheduler');
+    let p = proj([{ name: 'A', duration: 5 }, { name: 'B', duration: 2, preds: [{ pred: 1, type: 'FS', lag: 0 }] }]);
+    expect(d(p.tasks[0])).toEqual(['Mo 14.12.26', 'Fr 18.12.26']);
+    const r = addSplit(p, 1, 2, 3);
+    expect(typeof r).not.toBe('string');
+    p = r as Project;
+    // 2 days work, 3 days pause, 3 days work: Mon 14 – Tue 15, then Mon 21 – Wed 23
+    expect(p.tasks[0].duration).toBe(5);
+    expect(d(p.tasks[0])).toEqual(['Mo 14.12.26', 'Mi 23.12.26']);
+    const parts = workParts(p.tasks[0], getCal(p.calendar)).map((x) => [fmt(x.start), fmt(x.finish)]);
+    expect(parts).toEqual([['Mo 14.12.26', 'Di 15.12.26'], ['Mo 21.12.26', 'Mi 23.12.26']]);
+    expect(fmt(p.tasks[1].start)).toBe('Do 24.12.26');
+    expect(typeof addSplit(p, 1, 5, 1)).toBe('string');
+
+    // moving rows keeps ids and links
+    const m = moveTasks(p, [2], 0);
+    expect(m.tasks.map((t) => t.name)).toEqual(['B', 'A']);
+    expect(m.tasks[0].preds[0].pred).toBe(1);
+    expect(moveTasks(p, [1], 1)).toBe(p);
+
+    const rep = replaceText(p, 'name', 'a', 'Aushub (1.BA)');
+    expect(rep.count).toBe(1);
+    expect(rep.project.tasks[0].name).toBe('Aushub (1.BA)');
+  });
+  it('reads custom field values', async () => {
+    const { parseCustom, setCustomFields, setCustom } = await import('../src/core/custom');
+    expect(parseCustom({ id: 'a', name: 'Kosten', type: 'number' }, '1.250,5')).toEqual({ value: 1250.5 });
+    expect(parseCustom({ id: 'a', name: 'Risiko', type: 'light' }, 'ro')).toEqual({ value: 'rot' });
+    expect(parseCustom({ id: 'a', name: 'VE', type: 'list', options: ['VE 1', 'VE 2'] }, 've 2')).toEqual({ value: 'VE 2' });
+    expect('error' in parseCustom({ id: 'a', name: 'VE', type: 'list', options: ['VE 1'] }, 'x')).toBe(true);
+    let p = proj([{ name: 'A' }]);
+    p = { ...p, customFields: [{ id: 'a', name: 'VE', type: 'text' }], tasks: p.tasks.map((t) => setCustom(t, 'a', 'VE 1')) };
+    expect(deserialize(serialize(p)).tasks[0].custom).toEqual({ a: 'VE 1' });
+    expect(setCustomFields(p, []).tasks[0].custom).toBeUndefined();
+  });
+});

@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { fmt, today } from '../core/dates';
 import { projectFinish } from '../core/scheduler';
 import { checkForUpdate, isTauri, type UpdateInfo } from '../files';
-import { redo, set, setColumns, undo, useApp, ZOOMS, type ColorBy, type LaneGroup } from '../store';
+import { redo, set, setColumns, setTables, undo, useApp, ZOOMS, type ColorBy, type LaneGroup } from '../store';
 import { actions } from './actions';
 import { LinkDialog, ProjectDialog, RecurringDialog, StaendeDialog, TaskDialog } from './Dialogs';
 import { GanttView } from './GanttView';
 import { Icon } from './icons';
 import { LaneView } from './LaneView';
 import { ContextMenu } from './Menu';
+import { CustomFieldsDialog, FilterDialog, PromptDialog, ReplaceDialog, SplitDialog } from './MoreDialogs';
 import { FILTERS, GROUPS, type GroupBy } from './rows';
 import { TABLES } from './TaskGrid';
 
@@ -42,7 +43,36 @@ function Ribbon() {
   const allOff = sel.length > 0 && sel.every((t) => t.inactive);
   const gewerke = [...new Set(app.project.tasks.map((t) => t.gewerk).filter(Boolean) as string[])];
   const phases = [...new Set(app.project.tasks.map((t) => t.lph).filter((x) => x !== undefined) as number[])].sort();
-  const tableName = TABLES.find(([, c]) => c.map((x) => x.key).join() === app.columns.map((x) => x.key).join())?.[0] ?? '';
+  const sameCols = (c: { key: string }[]) => c.map((x) => x.key).join() === app.columns.map((x) => x.key).join();
+  const ownTable = app.tables.find((t) => sameCols(t.columns));
+  const tableName = ownTable ? `own:${ownTable.name}` : (TABLES.find(([, c]) => sameCols(c))?.[0] ?? '');
+  const pickTable = (value: string) => {
+    if (value === '__save') {
+      set({
+        dialog: {
+          type: 'prompt',
+          title: 'Tabelle speichern',
+          label: 'Name für die aktuellen Spalten',
+          value: ownTable?.name ?? '',
+          ok: (text) => {
+            const name = text.trim();
+            if (!name) return 'Die Tabelle braucht einen Namen.';
+            if (TABLES.some(([n]) => n === name)) return `„${name}“ ist eine feste Tabelle. Bitte einen anderen Namen wählen.`;
+            setTables([...app.tables.filter((t) => t.name !== name), { name, columns: app.columns }]);
+          },
+        },
+      });
+    } else if (value === '__delete') {
+      if (ownTable) setTables(app.tables.filter((t) => t.name !== ownTable.name));
+    } else if (value.startsWith('own:')) {
+      const t = app.tables.find((x) => x.name === value.slice(4));
+      if (t) setColumns(t.columns);
+    } else {
+      const t = TABLES.find(([name]) => name === value);
+      if (t) setColumns(t[1]);
+    }
+  };
+  const filtering = app.filter !== 'all' || Object.keys(app.colFilters).length > 0;
   return (
     <div className="ribbon">
       <div className="tabs">
@@ -94,6 +124,13 @@ function Ribbon() {
                 <Btn icon="delete" label="Löschen" title="Vorgang löschen (Entf)" disabled={!n} onClick={actions.remove} />
               </Stack>
             </Group>
+            <Group title="Bearbeiten">
+              <Stack>
+                <Btn icon="search" label="Suchen" title="Suchen (⌘F)" onClick={() => document.querySelector<HTMLInputElement>('.find')?.select()} />
+                <Btn icon="replace" label="Ersetzen" title="Suchen und Ersetzen (⌥⌘F oder Strg+H)" onClick={() => set({ dialog: { type: 'replace' } })} />
+                <Btn icon="goto" label="Gehe zu" title="Zu einer Vorgangsnummer oder einem Datum springen (F5 oder ⌘G)" onClick={actions.askGoTo} />
+              </Stack>
+            </Group>
             <Group title="Einfügen">
               <Btn big icon="task" label="Vorgang" title="Vorgang einfügen (Einfg)" onClick={() => actions.insert('task')} />
               <Stack>
@@ -132,7 +169,8 @@ function Ribbon() {
             <Group title="Eigenschaften">
               <Btn big icon="info" label="Informationen" title="Informationen zum Vorgang (Doppelklick)" disabled={!n} onClick={actions.info} />
               <Stack>
-                <Btn icon="goto" label="Zum Vorgang" title="Diagramm zum markierten Vorgang scrollen" disabled={!n} onClick={() => actions.scrollTo()} />
+                <Btn icon="goto" label="Zum Vorgang" title="Diagramm zum markierten Vorgang scrollen (⌘⇧F5)" disabled={!n} onClick={() => actions.scrollTo()} />
+                <Btn icon="split" label="Unterbrechen" title="Vorgang unterbrechen: eine Pause innerhalb des Vorgangs" disabled={n !== 1 || !!sel[0]?.summary || (sel[0]?.duration ?? 0) < 2} onClick={actions.split} />
                 <Btn icon="inactive" label={allOff ? 'Aktivieren' : 'Deaktivieren'} title="Inaktive Vorgänge bleiben im Plan, rechnen aber nicht mit" disabled={!n} active={allOff} onClick={() => actions.setInactive(!allOff)} />
               </Stack>
             </Group>
@@ -141,7 +179,8 @@ function Ribbon() {
         {tab === 'Projekt' && (
           <>
             <Group title="Eigenschaften">
-              <Btn big icon="project" label="Projektinformationen" title="Name, Anfangstermin, Feiertage" onClick={() => set({ dialog: { type: 'project' } })} />
+              <Btn big icon="project" label="Projekt-informationen" title="Projektinformationen: Name, Anfangstermin, Feiertage" onClick={() => set({ dialog: { type: 'project' } })} />
+              <Btn big icon="fields" label="Eigene Felder" title="Eigene Spalten für diesen Plan: Text, Zahl, Datum, Kennzeichen, Auswahlliste, Ampel" onClick={() => set({ dialog: { type: 'customFields' } })} />
             </Group>
             <Group title="Terminstände">
               <Btn big icon="snapshot" label="Terminstände" title="Stand speichern, vergleichen, wiederherstellen" onClick={() => set({ dialog: { type: 'staende' } })} />
@@ -184,6 +223,15 @@ function Ribbon() {
                         {v}
                       </option>
                     ))}
+                    {app.customFilters.length > 0 && (
+                      <optgroup label="Eigene Filter">
+                        {app.customFilters.map((f) => (
+                          <option key={f.name} value={`custom:${f.name}`}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                     {gewerke.length > 0 && (
                       <optgroup label="Gewerk">
                         {gewerke.map((g) => (
@@ -216,13 +264,26 @@ function Ribbon() {
                 </label>
                 <label className="rselect">
                   <span>Tabelle</span>
-                  <select value={tableName} onChange={(e) => { const t = TABLES.find(([name]) => name === e.target.value); if (t) setColumns(t[1]); }}>
+                  <select value={tableName} onChange={(e) => pickTable(e.target.value)}>
                     {tableName === '' && <option value="">Eigene Spalten</option>}
                     {TABLES.map(([name]) => (
                       <option key={name} value={name}>
                         {name}
                       </option>
                     ))}
+                    {app.tables.length > 0 && (
+                      <optgroup label="Eigene Tabellen">
+                        {app.tables.map((t) => (
+                          <option key={t.name} value={`own:${t.name}`}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <optgroup label="Verwalten">
+                      <option value="__save">Aktuelle Spalten speichern …</option>
+                      {ownTable && <option value="__delete">„{ownTable.name}“ löschen</option>}
+                    </optgroup>
                   </select>
                 </label>
                 <label className="rselect">
@@ -230,7 +291,7 @@ function Ribbon() {
                   <select value="" onChange={(e) => e.target.value !== '' && actions.outline(+e.target.value)}>
                     <option value="">Ebene wählen …</option>
                     <option value="0">Alle Teilvorgänge</option>
-                    {[1, 2, 3, 4, 5].map((l) => (
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((l) => (
                       <option key={l} value={l}>
                         Ebene {l}
                       </option>
@@ -245,9 +306,17 @@ function Ribbon() {
                 <button className="rb" disabled={!app.sort} onClick={() => set({ sort: null })} title="Sortieren: Rechtsklick auf einen Spaltenkopf">
                   Sortierung aufheben
                 </button>
-                <button className="rb" disabled={app.filter === 'all' && app.group === 'none'} onClick={() => set({ filter: 'all', group: 'none' })}>
+                <button className="rb" disabled={!filtering && app.group === 'none'} onClick={() => set({ filter: 'all', group: 'none', colFilters: {} })}>
                   Filter und Gruppe aufheben
                 </button>
+              </Stack>
+              <Stack>
+                <button className="rb" onClick={() => set({ dialog: { type: 'filter' } })} title="Eigene Filter aus Bedingungen zusammenstellen und speichern">
+                  Eigener Filter …
+                </button>
+                <label className="check small" title="Zeigt alle Vorgänge und hebt hervor, was der Filter findet">
+                  <input type="checkbox" checked={app.highlight} onChange={(e) => set({ highlight: e.target.checked })} /> Hervorheben statt filtern
+                </label>
               </Stack>
             </Group>
             <Group title="Zoom">
@@ -281,25 +350,7 @@ export function App() {
   const [update, setUpdate] = useState<UpdateInfo>();
   const [find, setFind] = useState('');
 
-  /** Selects the next task whose name, resources, Gewerk or notes contain the search text. */
-  const findNext = (dir: 1 | -1) => {
-    const q = find.trim().toLocaleLowerCase('de');
-    if (!q) return;
-    const tasks = p.tasks;
-    const from = tasks.findIndex((t) => t.id === app.selection[0]);
-    for (let k = 1; k <= tasks.length; k++) {
-      const t = tasks[(((from < 0 && dir === -1 ? 0 : from) + dir * k) % tasks.length + tasks.length) % tasks.length];
-      if ([t.name, t.resources, t.gewerk ?? '', t.bereich ?? '', t.notes].some((s) => s.toLocaleLowerCase('de').includes(q))) {
-        // a hit inside a collapsed summary or outside the filter has to become visible
-        if (app.filter !== 'all' || app.group !== 'none') set({ filter: 'all', group: 'none' });
-        actions.reveal(t.id);
-        set({ selection: [t.id], message: undefined });
-        actions.scrollTo(t.id);
-        return;
-      }
-    }
-    set({ message: `„${find.trim()}“ wurde nicht gefunden.` });
-  };
+  const findNext = (dir: 1 | -1) => actions.find(find, dir);
 
   useEffect(() => {
     checkForUpdate().then(setUpdate);
@@ -313,12 +364,21 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
-      if (!mod) return;
       const k = e.key.toLowerCase();
+      if (e.key === 'F5' && !inField) {
+        // F5: Gehe zu; with ⌘⇧: scroll the chart to the selected task
+        e.preventDefault();
+        if (mod && e.shiftKey) actions.scrollTo();
+        else actions.askGoTo();
+        return;
+      }
+      if (!mod) return;
       if (k === 's') { e.preventDefault(); actions.save(e.shiftKey); }
+      else if ((k === 'f' && e.altKey) || (k === 'h' && e.ctrlKey && !e.metaKey)) { e.preventDefault(); set({ dialog: { type: 'replace' } }); }
       else if (k === 'f') { e.preventDefault(); document.querySelector<HTMLInputElement>('.find')?.select(); }
       else if (k === 'o') { e.preventDefault(); actions.open(); }
       else if (inField) return;
+      else if (k === 'g') { e.preventDefault(); actions.askGoTo(); }
       else if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
       else if (k === 'y') { e.preventDefault(); redo(); }
       else if (e.key === 'F2') { e.preventDefault(); if (e.shiftKey) actions.unlink(); else actions.link(); }
@@ -366,7 +426,8 @@ export function App() {
       <div className="main">{app.view === 'gantt' ? <GanttView /> : <LaneView />}</div>
       <div className="status">
         <span>{leaves.length} Vorgänge</span>
-        {app.filter !== 'all' && <span className="tag">Filter: {FILTERS.find(([k]) => k === app.filter)?.[1] ?? app.filter.replace(/^gewerk:/, '').replace(/^lph:/, 'LPH ')}</span>}
+        {app.filter !== 'all' && <span className="tag">{app.highlight ? 'Hervorgehoben' : 'Filter'}: {FILTERS.find(([k]) => k === app.filter)?.[1] ?? app.filter.replace(/^(gewerk|custom):/, '').replace(/^lph:/, 'LPH ')}</span>}
+        {Object.keys(app.colFilters).length > 0 && <span className="tag" title="Rechtsklick auf den Spaltenkopf: Filter dieser Spalte aufheben">Spaltenfilter: {Object.keys(app.colFilters).length}</span>}
         {app.group !== 'none' && <span className="tag">Gruppe: {GROUPS.find(([k]) => k === app.group)?.[1]}</span>}
         {app.sort && <span className="tag">Sortiert</span>}
         <span>
@@ -395,6 +456,11 @@ export function App() {
       {app.dialog?.type === 'staende' && <StaendeDialog />}
       {app.dialog?.type === 'recurring' && <RecurringDialog />}
       {app.dialog?.type === 'link' && <LinkDialog key={`${app.dialog.pred}-${app.dialog.succ}`} pred={app.dialog.pred} succ={app.dialog.succ} />}
+      {app.dialog?.type === 'split' && <SplitDialog key={app.dialog.id} id={app.dialog.id} />}
+      {app.dialog?.type === 'replace' && <ReplaceDialog />}
+      {app.dialog?.type === 'customFields' && <CustomFieldsDialog />}
+      {app.dialog?.type === 'filter' && <FilterDialog />}
+      {app.dialog?.type === 'prompt' && <PromptDialog key={app.dialog.title} {...app.dialog} />}
       <ContextMenu />
     </div>
   );
