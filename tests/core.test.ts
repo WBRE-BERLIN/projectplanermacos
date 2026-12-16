@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest';
+import { easter, getCal, holidays } from '../src/core/calendar';
+import { day, fmt, isoWeek, parseDate, parseDuration } from '../src/core/dates';
+import { exportMspdi, importMspdi } from '../src/core/mspdi';
+import {
+  addLink, addTerminstand, blankTask, deleteTasks, deserialize, formatPreds, indent, linkTasks, moveTask,
+  newProject, parsePreds, restoreTerminstand, serialize, setStart, updateTask, visibleRows,
+} from '../src/core/ops';
+import { schedule } from '../src/core/scheduler';
+import { hoaiTemplate } from '../src/core/templates';
+import type { Project, Task } from '../src/core/types';
+
+function proj(tasks: Partial<Task>[], start = day(2026, 12, 14)): Project {
+  const p = newProject('Test');
+  p.start = start;
+  p.tasks = tasks.map((t, i) => ({ ...blankTask(i + 1, 1, start), ...t }));
+  p.nextId = tasks.length + 1;
+  return schedule(p);
+}
+const d = (t: Task) => [fmt(t.start), fmt(t.finish)];
+
+describe('dates', () => {
+  it('formats and parses', () => {
+    expect(fmt(day(2026, 12, 14))).toBe('Mo 14.12.26');
+    expect(parseDate('14.12.26')).toBe(day(2026, 12, 14));
+    expect(parseDate('Mo 14.12.2026')).toBe(day(2026, 12, 14));
+    expect(parseDate('31.02.26')).toBeUndefined();
+    expect(parseDuration('2w')).toBe(10);
+    expect(parseDuration('3 Tage')).toBe(3);
+    expect(parseDuration('1mo')).toBe(20);
+    expect(parseDuration('x')).toBeUndefined();
+    expect(isoWeek(day(2026, 12, 14))).toBe(51);
+    expect(isoWeek(day(2027, 1, 1))).toBe(53);
+    expect(isoWeek(day(2027, 1, 4))).toBe(1);
+  });
+});
+
+describe('calendar', () => {
+  it('knows Easter and German holidays', () => {
+    expect(easter(2026)).toBe(day(2026, 4, 5));
+    expect(easter(2027)).toBe(day(2027, 3, 28));
+    const be = holidays(2026, 'BE').map((h) => h.name);
+    expect(be).toContain('Internationaler Frauentag');
+    expect(be).not.toContain('Fronleichnam');
+    expect(holidays(2026, 'BY').map((h) => h.name)).toContain('Fronleichnam');
+    expect(holidays(2026, 'SN').find((h) => h.name === 'Buß- und Bettag')!.day).toBe(day(2026, 11, 18));
+    expect(holidays(2026, 'BE').find((h) => h.name === 'Christi Himmelfahrt')!.day).toBe(day(2026, 5, 14));
+  });
+  it('skips weekends and holidays', () => {
+    const cal = getCal(newProject().calendar);
+    expect(cal.isWorking(day(2026, 12, 25))).toBe(false);
+    expect(cal.isWorking(day(2026, 12, 19))).toBe(false);
+    expect(cal.workdaysBetween(day(2026, 12, 21), day(2027, 1, 1))).toBe(8);
+  });
+});
+
+describe('scheduler', () => {
+  it('chains tasks over weekends and holidays', () => {
+    const p = proj([
+      { name: 'A', duration: 5 },
+      { name: 'B', duration: 5, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+      { name: 'C', duration: 3, preds: [{ pred: 2, type: 'FS', lag: 0 }] },
+    ]);
+    expect(d(p.tasks[0])).toEqual(['Mo 14.12.26', 'Fr 18.12.26']);
+    // 25.12. is a holiday, so five days from Mon 21.12. end on Mon 28.12.
+    expect(d(p.tasks[1])).toEqual(['Mo 21.12.26', 'Mo 28.12.26']);
+    // 01.01. is a holiday
+    expect(d(p.tasks[2])).toEqual(['Di 29.12.26', 'Do 31.12.26']);
+    expect(p.tasks.every((t) => t.critical)).toBe(true);
+  });
+  it('handles all link types and lag', () => {
+    const p = proj([
+      { name: 'A', duration: 10 },
+      { name: 'SS+2', duration: 3, preds: [{ pred: 1, type: 'SS', lag: 2 }] },
+      { name: 'FF', duration: 3, preds: [{ pred: 1, type: 'FF', lag: 0 }] },
+      { name: 'SF', duration: 2, preds: [{ pred: 1, type: 'SF', lag: 5 }] },
+      { name: 'FS-1', duration: 2, preds: [{ pred: 1, type: 'FS', lag: -1 }] },
+    ], day(2026, 6, 1));
+    expect(d(p.tasks[0])).toEqual(['Mo 01.06.26', 'Fr 12.06.26']);
+    expect(fmt(p.tasks[1].start)).toBe('Mi 03.06.26');
+    expect(fmt(p.tasks[2].finish)).toBe('Fr 12.06.26');
+    expect(fmt(p.tasks[3].finish)).toBe('Fr 05.06.26');
+    expect(fmt(p.tasks[4].start)).toBe('Fr 12.06.26');
+  });
+  it('rolls up summaries, slack and the critical path', () => {
+    const p = proj([
+      { name: 'S' },
+      { name: 'A', level: 2, duration: 10 },
+      { name: 'B', level: 2, duration: 4 },
+      { name: 'End', duration: 0, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+    ], day(2026, 6, 1));
+    const [s, a, b, end] = p.tasks;
+    expect(s.summary).toBe(true);
+    expect(s.duration).toBe(10);
+    expect(a.critical).toBe(true);
+    expect(b.critical).toBe(false);
+    expect(b.slack).toBe(6);
+    // milestone after a finish shows the finish day
+    expect(fmt(end.start)).toBe('Fr 12.06.26');
+    expect(end.msEnd).toBe(true);
+  });
+  it('applies constraints and manual tasks', () => {
+    let p = proj([{ name: 'A', duration: 2 }, { name: 'B', duration: 2, manual: true, start: day(2026, 6, 10), preds: [{ pred: 1, type: 'FS', lag: 0 }] }], day(2026, 6, 1));
+    expect(fmt(p.tasks[1].start)).toBe('Mi 10.06.26');
+    p = setStart(p, 1, day(2026, 6, 4));
+    expect(p.tasks[0].constraint).toBe('SNET');
+    expect(d(p.tasks[0])).toEqual(['Do 04.06.26', 'Fr 05.06.26']);
+    p = updateTask(p, 1, { constraint: 'MFO', constraintDate: day(2026, 6, 19) });
+    expect(d(p.tasks[0])).toEqual(['Do 18.06.26', 'Fr 19.06.26']);
+  });
+  it('survives circular links', () => {
+    const p = proj([
+      { name: 'A', preds: [{ pred: 2, type: 'FS', lag: 0 }] },
+      { name: 'B', preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+    ]);
+    expect(p.warnings!.length).toBe(1);
+    expect(Number.isFinite(p.tasks[0].start)).toBe(true);
+  });
+  it('sums segments', () => {
+    const p = proj([{ name: 'A', segments: [{ id: 1, name: 'x', duration: 3 }, { id: 2, name: 'y', duration: 4 }] }], day(2026, 6, 1));
+    expect(p.tasks[0].duration).toBe(7);
+    expect(fmt(p.tasks[0].finish)).toBe('Di 09.06.26');
+  });
+});
+
+describe('ops', () => {
+  it('parses and formats predecessors', () => {
+    const p = proj([{ name: 'A' }, { name: 'B' }, { name: 'C' }]);
+    const links = parsePreds('1;2AA+2t', p.tasks)!;
+    expect(links).toEqual([{ pred: 1, type: 'FS', lag: 0 }, { pred: 2, type: 'SS', lag: 2 }]);
+    const q = updateTask(p, 3, { preds: links });
+    expect(formatPreds(q.tasks[2], q.tasks)).toBe('1;2AA+2t');
+    expect(parsePreds('9', p.tasks)).toBeUndefined();
+    expect(parsePreds('1XX', p.tasks)).toBeUndefined();
+  });
+  it('indents, moves, links and deletes', () => {
+    let p = proj([{ name: 'A' }, { name: 'B' }, { name: 'C' }]);
+    p = indent(p, [2, 3], 1);
+    expect(p.tasks.map((t) => t.level)).toEqual([1, 2, 2]);
+    expect(p.tasks[0].summary).toBe(true);
+    p = updateTask(p, 1, { collapsed: true });
+    expect(visibleRows(p.tasks)).toEqual([0]);
+    p = linkTasks(p, [2, 3]);
+    expect(p.tasks[2].preds).toEqual([{ pred: 2, type: 'FS', lag: 0 }]);
+    p = moveTask(p, 3, -1);
+    expect(p.tasks.map((t) => t.name)).toEqual(['A', 'C', 'B']);
+    // a summary cannot be linked to its own child
+    expect(addLink(p, 1, 2).tasks[1].preds.length).toBe(p.tasks[1].preds.length);
+    p = deleteTasks(p, [2]);
+    expect(p.tasks.map((t) => t.name)).toEqual(['A', 'C']);
+    expect(p.tasks[1].preds).toEqual([]);
+  });
+  it('saves and restores Terminstände and files', () => {
+    let p = proj([{ name: 'A', duration: 5 }]);
+    p = addTerminstand(p, 'Stand 1');
+    p = updateTask(p, 1, { duration: 8 });
+    expect(p.terminstaende[0].tasks[0].duration).toBe(5);
+    const back = deserialize(serialize(p));
+    expect(back.tasks[0].duration).toBe(8);
+    expect(restoreTerminstand(back, 1).tasks[0].duration).toBe(5);
+  });
+});
+
+describe('MS Project XML', () => {
+  it('round-trips the HOAI template', () => {
+    const p = hoaiTemplate();
+    expect(p.warnings).toEqual([]);
+    const xml = exportMspdi(p);
+    const q = importMspdi(xml);
+    expect(q.tasks.length).toBe(p.tasks.length);
+    for (let i = 0; i < p.tasks.length; i++) {
+      const a = p.tasks[i];
+      const b = q.tasks[i];
+      expect([b.name, b.level, b.duration, fmt(b.start), fmt(b.finish), b.lph, b.gewerk]).toEqual([a.name, a.level, a.duration, fmt(a.start), fmt(a.finish), a.lph, a.gewerk]);
+      expect(b.preds).toEqual(a.preds);
+      expect(b.segments?.map((s) => [s.name, s.duration])).toEqual(a.segments?.map((s) => [s.name, s.duration]));
+    }
+  });
+  it('reads a file as MS Project writes it', () => {
+    const xml = `<?xml version="1.0"?><Project xmlns="http://schemas.microsoft.com/project"><Name>Demo.xml</Name><StartDate>2026-06-01T08:00:00</StartDate><CalendarUID>1</CalendarUID><MinutesPerDay>480</MinutesPerDay>
+    <Calendars><Calendar><UID>1</UID><WeekDays><WeekDay><DayType>1</DayType><DayWorking>0</DayWorking></WeekDay><WeekDay><DayType>7</DayType><DayWorking>0</DayWorking></WeekDay></WeekDays></Calendar></Calendars>
+    <Tasks><Task><UID>0</UID><ID>0</ID><Name>Demo</Name><OutlineLevel>0</OutlineLevel></Task>
+    <Task><UID>5</UID><ID>1</ID><Name>Planung &amp; Bau</Name><OutlineLevel>1</OutlineLevel><Duration>PT80H0M0S</Duration><Start>2026-06-01T08:00:00</Start></Task>
+    <Task><UID>9</UID><ID>2</ID><Name>Fertig</Name><OutlineLevel>1</OutlineLevel><Duration>PT0H0M0S</Duration><Milestone>1</Milestone><PredecessorLink><PredecessorUID>5</PredecessorUID><Type>1</Type><LinkLag>9600</LinkLag><LagFormat>7</LagFormat></PredecessorLink></Task></Tasks></Project>`;
+    const p = importMspdi(xml);
+    expect(p.name).toBe('Demo');
+    expect(p.tasks.map((t) => t.name)).toEqual(['Planung & Bau', 'Fertig']);
+    expect(p.tasks[0].duration).toBe(10);
+    expect(p.tasks[1].preds).toEqual([{ pred: 5, type: 'FS', lag: 2 }]);
+    expect(fmt(p.tasks[1].start)).toBe('Di 16.06.26');
+  });
+});

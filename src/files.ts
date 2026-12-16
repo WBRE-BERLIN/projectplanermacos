@@ -1,0 +1,86 @@
+/** File access that works in the desktop app (Tauri) and, for development, in a plain browser. */
+
+export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+export interface OpenedFile {
+  name: string;
+  path?: string;
+  text: string;
+}
+
+const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+export async function openText(label: string, extensions: string[]): Promise<OpenedFile | undefined> {
+  if (isTauri) {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const { readTextFile } = await import('@tauri-apps/plugin-fs');
+    const path = await open({ multiple: false, filters: [{ name: label, extensions }] });
+    if (typeof path !== 'string') return undefined;
+    return { name: baseName(path), path, text: await readTextFile(path) };
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = extensions.map((e) => `.${e}`).join(',');
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      resolve(file ? { name: file.name, text: await file.text() } : undefined);
+    };
+    input.oncancel = () => resolve(undefined);
+    input.click();
+  });
+}
+
+/**
+ * Saves text. With `path` the file is overwritten without asking (desktop app only).
+ * Returns the path or name written, or undefined when the user cancelled.
+ */
+export async function saveText(
+  text: string,
+  suggestedName: string,
+  label: string,
+  extension: string,
+  path?: string,
+): Promise<{ name: string; path?: string } | undefined> {
+  const name = suggestedName.toLowerCase().endsWith(`.${extension}`) ? suggestedName : `${suggestedName}.${extension}`;
+  if (isTauri) {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    const { writeTextFile } = await import('@tauri-apps/plugin-fs');
+    const target = path ?? (await save({ defaultPath: name, filters: [{ name: label, extensions: [extension] }] }));
+    if (!target) return undefined;
+    await writeTextFile(target, text);
+    return { name: baseName(target), path: target };
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { name };
+}
+
+export interface UpdateInfo {
+  version: string;
+  install: () => Promise<void>;
+}
+
+/** Asks the update server for a newer version. Never throws; without a server it finds nothing. */
+export async function checkForUpdate(): Promise<UpdateInfo | undefined> {
+  if (!isTauri) return undefined;
+  try {
+    const { check } = await import('@tauri-apps/plugin-updater');
+    const update = await check();
+    if (!update) return undefined;
+    return {
+      version: update.version,
+      install: async () => {
+        await update.downloadAndInstall();
+        const { relaunch } = await import('@tauri-apps/plugin-process');
+        await relaunch();
+      },
+    };
+  } catch {
+    return undefined;
+  }
+}

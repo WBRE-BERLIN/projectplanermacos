@@ -1,0 +1,156 @@
+name: Release
+
+# Builds the signed Mac app, publishes it on GitHub and uploads it to the update
+# storage, from where installed apps fetch new versions.
+#
+# Start it under Actions > Release > Run workflow with a version such as 0.2.0,
+# or push a tag v0.2.0.
+#
+# Settings (Settings > Secrets and variables > Actions):
+#   variable UPDATE_FEED_URL             public address of the update folder, e.g. https://updates.example.org/projectplaner
+#   variable UPDATER_PUBLIC_KEY          public key from "npm run tauri signer generate"
+#   secret   TAURI_SIGNING_PRIVATE_KEY   private key from the same command (and ..._PASSWORD if one was set)
+#   variable UPDATE_FTP_DIR              folder for that address, relative to the FTP account's home (default projectplaner)
+#   secrets  UPDATE_FTP_HOST, UPDATE_FTP_USER, UPDATE_FTP_PASSWORD   FTP account of the web space (FTPS)
+#   secrets  APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#            APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID   Developer ID signing and notarization
+# Without the Apple secrets the app is not signed; without the update settings it is published on GitHub only.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, e.g. 0.2.0
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  UPDATE_FEED_URL: ${{ vars.UPDATE_FEED_URL }}
+  UPDATER_PUBLIC_KEY: ${{ vars.UPDATER_PUBLIC_KEY }}
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            VERSION="${INPUT_VERSION#v}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$VERSION' must look like 1.2.3"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm test
+
+      - name: Build app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # Empty Apple variables would make the build try to sign with nothing.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [[ -z "${!v}" ]] && unset "$v"
+          done
+          if [[ -n "$UPDATE_FEED_URL" && -n "$UPDATER_PUBLIC_KEY" && -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            # The update address and key are built into the app here.
+            jq -n --arg key "$UPDATER_PUBLIC_KEY" --arg url "${UPDATE_FEED_URL%/}/latest.json" \
+              '{bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: $key, endpoints: [$url]}}}' > updater.conf.json
+            echo "WITH_UPDATER=1" >> "$GITHUB_ENV"
+            npm run tauri build -- --target universal-apple-darwin --config updater.conf.json
+          else
+            echo "::warning::Update settings are incomplete; this build will not look for updates."
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+            npm run tauri build -- --target universal-apple-darwin
+          fi
+
+      - name: Collect files
+        run: |
+          B=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p releases
+          cp "$B"/dmg/*.dmg "releases/ProjectPlaner_${VERSION}.dmg"
+          cp "releases/ProjectPlaner_${VERSION}.dmg" releases/ProjectPlaner.dmg
+          if [[ "$WITH_UPDATER" == "1" ]]; then
+            PKG="ProjectPlaner_${VERSION}.app.tar.gz"
+            cp "$B"/macos/*.app.tar.gz "releases/$PKG"
+            SIG="$(cat "$B"/macos/*.app.tar.gz.sig)"
+            URL="${UPDATE_FEED_URL%/}/$PKG"
+            jq -n --arg v "$VERSION" --arg sig "$SIG" --arg url "$URL" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              '{version: $v, pub_date: $date, platforms: {"darwin-aarch64": {signature: $sig, url: $url}, "darwin-x86_64": {signature: $sig, url: $url}}}' \
+              > releases/latest.json
+          fi
+          ls -l releases
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: releases
+          path: releases
+
+      - name: GitHub release
+        if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VERSION" "releases/ProjectPlaner_${VERSION}.dmg" --title "ProjectPlaner $VERSION" --generate-notes --target "$GITHUB_SHA"
+
+      # Packages first, the version list last, so an app never sees a list that points to a file not yet there.
+      - name: Upload to the update storage
+        if: (github.event_name == 'push' || github.ref == 'refs/heads/main') && env.WITH_UPDATER == '1'
+        env:
+          FTP_HOST: ${{ secrets.UPDATE_FTP_HOST }}
+          FTP_USER: ${{ secrets.UPDATE_FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.UPDATE_FTP_PASSWORD }}
+          FTP_DIR: ${{ vars.UPDATE_FTP_DIR || 'projectplaner' }}
+        run: |
+          if [[ -z "$FTP_HOST" || -z "$FTP_USER" || -z "$FTP_PASSWORD" ]]; then
+            echo "::warning::The FTP secrets are missing; the update storage was not updated."
+            exit 0
+          fi
+          target="ftp://$FTP_HOST/${FTP_DIR%/}/"
+          upload() {
+            echo "Uploading $(basename "$1")"
+            curl --fail --silent --show-error --ssl-reqd --ftp-create-dirs --retry 3 \
+              --user "$FTP_USER:$FTP_PASSWORD" --upload-file "$1" "$target"
+          }
+          # The version list must not be cached, or apps would see a new version late.
+          mkdir -p update-meta
+          printf '%s\n' '<IfModule mod_headers.c>' '<FilesMatch "^latest\.json$">' \
+            'Header set Cache-Control "no-cache"' '</FilesMatch>' '</IfModule>' > update-meta/.htaccess
+          upload update-meta/.htaccess
+          upload "releases/ProjectPlaner_${VERSION}.app.tar.gz"
+          upload "releases/ProjectPlaner_${VERSION}.dmg"
+          upload releases/ProjectPlaner.dmg
+          upload releases/latest.json
+          sleep 5
+          curl --fail --silent --show-error "${UPDATE_FEED_URL%/}/latest.json" | grep -q "\"$VERSION\"" \
+            || { echo "::error::${UPDATE_FEED_URL%/}/latest.json does not list $VERSION"; exit 1; }
+          echo "Update storage serves $VERSION at $UPDATE_FEED_URL"

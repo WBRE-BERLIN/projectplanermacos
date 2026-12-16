@@ -1,0 +1,334 @@
+import { getCal } from './calendar';
+import { day, parseDuration, today, ymd } from './dates';
+import { parents, schedule } from './scheduler';
+import type { Link, LinkType, Project, Task, Terminstand } from './types';
+import { LINK_DE } from './types';
+
+export const DEFAULT_GEWERKE = [
+  { name: 'Planung', color: '#5b8def' },
+  { name: 'Bauherr', color: '#7c8aa5' },
+  { name: 'Behörde', color: '#9aa3b2' },
+  { name: 'Vergabe', color: '#e3823a' },
+  { name: 'Baustelleneinrichtung', color: '#8d6e63' },
+  { name: 'Erdbau', color: '#a1887f' },
+  { name: 'Rohbau', color: '#78909c' },
+  { name: 'Dach', color: '#c0504d' },
+  { name: 'Fassade', color: '#d9a520' },
+  { name: 'Fenster', color: '#3aa6b9' },
+  { name: 'Elektro', color: '#f2b233' },
+  { name: 'HLS', color: '#34a372' },
+  { name: 'Trockenbau', color: '#b05ac8' },
+  { name: 'Estrich', color: '#8bb33a' },
+  { name: 'Maler', color: '#e57fa5' },
+  { name: 'Bodenbelag', color: '#7a6ad8' },
+  { name: 'Außenanlagen', color: '#4caf50' },
+];
+
+export function newProject(name = 'Neues Projekt'): Project {
+  const t = today();
+  const wd = ymd(t).wd;
+  const monday = t - ((wd + 6) % 7);
+  return {
+    name,
+    start: monday,
+    calendar: { workWeek: [false, true, true, true, true, true, false], bundesland: 'BE', exceptions: [] },
+    tasks: [],
+    gewerke: DEFAULT_GEWERKE.map((g) => ({ ...g })),
+    terminstaende: [],
+    nextId: 1,
+  };
+}
+
+export function blankTask(id: number, level = 1, start = 0): Task {
+  return {
+    id,
+    name: '',
+    level,
+    duration: 1,
+    manual: false,
+    start,
+    finish: start,
+    constraint: 'ASAP',
+    preds: [],
+    percent: 0,
+    resources: '',
+    notes: '',
+  };
+}
+
+/** Index range [i, end) covering a task and all its descendants. */
+export function subtreeEnd(tasks: Task[], i: number): number {
+  let end = i + 1;
+  while (end < tasks.length && tasks[end].level > tasks[i].level) end++;
+  return end;
+}
+
+/** Rows that are visible when collapsed summaries hide their children. Returns task indices. */
+export function visibleRows(tasks: Task[]): number[] {
+  const rows: number[] = [];
+  let hideBelow = Infinity;
+  tasks.forEach((t, i) => {
+    if (t.level > hideBelow) return;
+    hideBelow = Infinity;
+    rows.push(i);
+    if (t.collapsed && i + 1 < tasks.length && tasks[i + 1].level > t.level) hideBelow = t.level;
+  });
+  return rows;
+}
+
+// ---------- predecessors as text, MS Project style: "3;5AA+2t;7EA-1t" ----------
+
+const DE_TO_TYPE: Record<string, LinkType> = { EA: 'FS', AA: 'SS', EE: 'FF', AE: 'SF', FS: 'FS', SS: 'SS', FF: 'FF', SF: 'SF' };
+
+export function formatPreds(task: Task, tasks: Task[]): string {
+  return task.preds
+    .map((l) => {
+      const row = tasks.findIndex((t) => t.id === l.pred) + 1;
+      if (!row) return '';
+      const type = l.type === 'FS' && !l.lag ? '' : LINK_DE[l.type];
+      const lag = l.lag ? `${l.lag > 0 ? '+' : '-'}${Math.abs(l.lag)}t` : '';
+      return `${row}${type}${lag}`;
+    })
+    .filter(Boolean)
+    .join(';');
+}
+
+/** Returns undefined when the text cannot be read. Row numbers are 1-based positions. */
+export function parsePreds(text: string, tasks: Task[]): Link[] | undefined {
+  const out: Link[] = [];
+  for (const part of text.split(/[;,]/)) {
+    const s = part.trim();
+    if (!s) continue;
+    const m = /^(\d+)\s*([A-Za-z]{2})?\s*(?:([+-])\s*(\d+(?:[.,]\d+)?\s*[A-Za-z]*))?$/.exec(s);
+    if (!m) return undefined;
+    const target = tasks[+m[1] - 1];
+    if (!target) return undefined;
+    const type = m[2] ? DE_TO_TYPE[m[2].toUpperCase()] : 'FS';
+    if (!type) return undefined;
+    let lag = 0;
+    if (m[4]) {
+      const d = parseDuration(m[4]);
+      if (d === undefined) return undefined;
+      lag = m[3] === '-' ? -d : d;
+    }
+    if (!out.some((l) => l.pred === target.id)) out.push({ pred: target.id, type, lag });
+  }
+  return out;
+}
+
+// ---------- edits. Each returns a new, rescheduled project. ----------
+
+function withTasks(p: Project, tasks: Task[], extra: Partial<Project> = {}): Project {
+  return schedule({ ...p, ...extra, tasks });
+}
+
+export function updateTask(p: Project, id: number, patch: Partial<Task>): Project {
+  return withTasks(
+    p,
+    p.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+  );
+}
+
+export function updateTasks(p: Project, ids: number[], patch: Partial<Task>): Project {
+  const set = new Set(ids);
+  return withTasks(
+    p,
+    p.tasks.map((t) => (set.has(t.id) ? { ...t, ...patch } : t)),
+  );
+}
+
+/** Entering a start date: a manual task moves; an automatic one gets "Anfang nicht früher als", as in MS Project. */
+export function setStart(p: Project, id: number, date: number): Project {
+  const t = p.tasks.find((x) => x.id === id);
+  if (!t || t.summary) return p;
+  if (t.manual) return updateTask(p, id, { start: date });
+  return updateTask(p, id, { constraint: 'SNET', constraintDate: date });
+}
+
+/** Entering a finish date: a manual task changes its duration; an automatic one gets "Ende nicht früher als". */
+export function setFinish(p: Project, id: number, date: number): Project {
+  const t = p.tasks.find((x) => x.id === id);
+  if (!t || t.summary) return p;
+  if (t.manual) {
+    const d = getCal(p.calendar).workdaysBetween(t.start, date);
+    return updateTask(p, id, { duration: Math.max(0, d), segments: undefined });
+  }
+  return updateTask(p, id, { constraint: 'FNET', constraintDate: date });
+}
+
+/** Dragging the right edge of a bar: the finish date sets the duration. */
+export function setDurationByFinish(p: Project, id: number, date: number): Project {
+  const t = p.tasks.find((x) => x.id === id);
+  if (!t || t.summary) return p;
+  const d = Math.max(1, getCal(p.calendar).workdaysBetween(t.start, date));
+  return setDuration(p, id, d);
+}
+
+/** Changing the duration of a task with segments scales the last segment. */
+export function setDuration(p: Project, id: number, duration: number): Project {
+  const t = p.tasks.find((x) => x.id === id);
+  if (!t || t.summary) return p;
+  if (t.segments?.length) {
+    const others = t.segments.slice(0, -1).reduce((s, x) => s + x.duration, 0);
+    const last = t.segments[t.segments.length - 1];
+    const segments = [...t.segments.slice(0, -1), { ...last, duration: Math.max(0, duration - others) }];
+    return updateTask(p, id, { segments, duration });
+  }
+  return updateTask(p, id, { duration });
+}
+
+/** Inserts a blank task before row `index` (or appends), at the level of the row it displaces. */
+export function insertTask(p: Project, index: number, patch: Partial<Task> = {}): { project: Project; id: number } {
+  const at = Math.min(Math.max(index, 0), p.tasks.length);
+  const level = p.tasks[at]?.level ?? p.tasks[at - 1]?.level ?? 1;
+  const task = { ...blankTask(p.nextId, level, p.start), ...patch, id: p.nextId };
+  const tasks = [...p.tasks.slice(0, at), task, ...p.tasks.slice(at)];
+  return { project: withTasks(p, tasks, { nextId: p.nextId + 1 }), id: task.id };
+}
+
+/** Appends a task after the last row; used when typing into the empty rows below the plan. */
+export function appendTask(p: Project, patch: Partial<Task>): { project: Project; id: number } {
+  const last = p.tasks[p.tasks.length - 1];
+  const level = last ? (last.summary ? last.level + 1 : last.level) : 1;
+  const task = { ...blankTask(p.nextId, level, p.start), ...patch, id: p.nextId };
+  return { project: withTasks(p, [...p.tasks, task], { nextId: p.nextId + 1 }), id: task.id };
+}
+
+export function deleteTasks(p: Project, ids: number[]): Project {
+  const kill = new Set<number>();
+  p.tasks.forEach((t, i) => {
+    if (ids.includes(t.id)) for (let k = i; k < subtreeEnd(p.tasks, i); k++) kill.add(p.tasks[k].id);
+  });
+  const tasks = p.tasks
+    .filter((t) => !kill.has(t.id))
+    .map((t) => ({ ...t, preds: t.preds.filter((l) => !kill.has(l.pred)) }));
+  return withTasks(p, tasks);
+}
+
+export function indent(p: Project, ids: number[], delta: 1 | -1): Project {
+  const tasks = p.tasks.map((t) => ({ ...t }));
+  const done = new Set<number>();
+  for (let i = 0; i < tasks.length; i++) {
+    if (!ids.includes(tasks[i].id) || done.has(i)) continue;
+    const end = subtreeEnd(tasks, i);
+    if (delta === 1 && (i === 0 || tasks[i].level > tasks[i - 1].level)) continue;
+    if (delta === -1 && tasks[i].level <= 1) continue;
+    for (let k = i; k < end; k++) {
+      tasks[k].level += delta;
+      done.add(k);
+    }
+  }
+  return withTasks(p, tasks);
+}
+
+/** Moves the selected task (with its subtree) one sibling position up or down. */
+export function moveTask(p: Project, id: number, dir: 1 | -1): Project {
+  const tasks = p.tasks;
+  const i = tasks.findIndex((t) => t.id === id);
+  if (i < 0) return p;
+  const end = subtreeEnd(tasks, i);
+  const block = tasks.slice(i, end);
+  const rest = [...tasks.slice(0, i), ...tasks.slice(end)];
+  let at: number;
+  if (dir === -1) {
+    if (i === 0) return p;
+    // jump over the previous sibling subtree
+    let k = i - 1;
+    while (k > 0 && tasks[k].level > tasks[i].level) k--;
+    if (tasks[k].level !== tasks[i].level) return p;
+    at = k;
+  } else {
+    if (end >= tasks.length || tasks[end].level !== tasks[i].level) return p;
+    at = subtreeEnd(tasks, end) - block.length;
+  }
+  return withTasks(p, [...rest.slice(0, at), ...block, ...rest.slice(at)]);
+}
+
+/** Links the tasks in row order with Ende-Anfang, like the chain button in MS Project. */
+export function linkTasks(p: Project, ids: number[]): Project {
+  const ordered = p.tasks.filter((t) => ids.includes(t.id));
+  if (ordered.length < 2) return p;
+  const add = new Map<number, number>();
+  for (let i = 1; i < ordered.length; i++) add.set(ordered[i].id, ordered[i - 1].id);
+  return withTasks(
+    p,
+    p.tasks.map((t) => {
+      const pred = add.get(t.id);
+      if (pred === undefined || t.preds.some((l) => l.pred === pred)) return t;
+      return { ...t, preds: [...t.preds, { pred, type: 'FS' as LinkType, lag: 0 }] };
+    }),
+  );
+}
+
+/** Removes links between the selected tasks; with one task selected, all its predecessors. */
+export function unlinkTasks(p: Project, ids: number[]): Project {
+  const set = new Set(ids);
+  return withTasks(
+    p,
+    p.tasks.map((t) => {
+      if (!set.has(t.id)) return t;
+      return { ...t, preds: ids.length === 1 ? [] : t.preds.filter((l) => !set.has(l.pred)) };
+    }),
+  );
+}
+
+export function addLink(p: Project, predId: number, succId: number, type: LinkType = 'FS'): Project {
+  if (predId === succId) return p;
+  const par = parents(p.tasks);
+  const pi = p.tasks.findIndex((t) => t.id === predId);
+  const si = p.tasks.findIndex((t) => t.id === succId);
+  if (pi < 0 || si < 0) return p;
+  for (let k = par[si]; k >= 0; k = par[k]) if (k === pi) return p;
+  for (let k = par[pi]; k >= 0; k = par[k]) if (k === si) return p;
+  if (p.tasks[si].preds.some((l) => l.pred === predId)) return p;
+  return updateTask(p, succId, { preds: [...p.tasks[si].preds, { pred: predId, type, lag: 0 }] });
+}
+
+// ---------- Terminstände ----------
+
+export function addTerminstand(p: Project, name: string): Project {
+  const id = p.terminstaende.reduce((m, t) => Math.max(m, t.id), 0) + 1;
+  const ts: Terminstand = {
+    id,
+    name: name.trim() || `Terminstand ${id}`,
+    created: new Date().toISOString(),
+    tasks: p.tasks.map((t) => ({ ...t, preds: t.preds.map((l) => ({ ...l })), segments: t.segments?.map((s) => ({ ...s })) })),
+    start: p.start,
+  };
+  return { ...p, terminstaende: [...p.terminstaende, ts] };
+}
+
+export function restoreTerminstand(p: Project, id: number): Project {
+  const ts = p.terminstaende.find((t) => t.id === id);
+  if (!ts) return p;
+  const tasks = ts.tasks.map((t) => ({ ...t, preds: t.preds.map((l) => ({ ...l })), segments: t.segments?.map((s) => ({ ...s })) }));
+  const nextId = Math.max(p.nextId, ...tasks.map((t) => t.id + 1));
+  return schedule({ ...p, start: ts.start, tasks, nextId });
+}
+
+export function deleteTerminstand(p: Project, id: number): Project {
+  return { ...p, terminstaende: p.terminstaende.filter((t) => t.id !== id) };
+}
+
+// ---------- file format ----------
+
+export const FILE_VERSION = 1;
+
+export function serialize(p: Project): string {
+  const { warnings: _w, ...rest } = p;
+  return JSON.stringify({ format: 'projectplaner', version: FILE_VERSION, project: rest }, null, 1);
+}
+
+export function deserialize(text: string): Project {
+  const data = JSON.parse(text);
+  if (data?.format !== 'projectplaner' || !data.project) throw new Error('Keine ProjectPlaner-Datei.');
+  if (data.version > FILE_VERSION) throw new Error('Die Datei stammt aus einer neueren Version von ProjectPlaner.');
+  const base = newProject();
+  const p: Project = { ...base, ...data.project };
+  p.tasks = (p.tasks ?? []).map((t: Task) => ({ ...blankTask(t.id), ...t }));
+  p.terminstaende = p.terminstaende ?? [];
+  p.nextId = Math.max(p.nextId ?? 1, ...p.tasks.map((t) => t.id + 1));
+  return schedule(p);
+}
+
+export { day };
