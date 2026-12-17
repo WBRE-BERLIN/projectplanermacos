@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { customField } from '../core/custom';
 import { fmt } from '../core/dates';
+import { getCal } from '../core/calendar';
 import { appendTask, deleteTasks, indent, insertTask, moveTasks, updateTask } from '../core/ops';
 import { pauseDays, projectFinish } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
@@ -30,6 +31,9 @@ function Indicators({ t }: { t: Task }) {
   if (!t.summary && t.constraintDate !== undefined && t.constraint !== 'ASAP' && t.constraint !== 'ALAP') {
     items.push(['▣', `${CONSTRAINT_DE[t.constraint]}: ${fmt(t.constraintDate)}`, 'con']);
   }
+  if (t.warn) items.push(['⚠', t.warn, 'bad']);
+  if (t.vertrag) items.push(['§', t.vertrag === 'strafe' ? 'Vertragstermin mit Vertragsstrafe' : 'Vertragstermin', t.vertrag === 'strafe' ? 'bad' : 'con']);
+  if (t.stoerungen?.length) items.push(['⚡', `${t.stoerungen.length} Störung(en): ${t.stoerungen.map((x) => `${x.text || 'ohne Text'} (${x.days} t)`).join('; ')}`, 'bad']);
   if (!t.summary && pauseDays(t)) items.push(['┄', `Unterbrochen für ${pauseDays(t)} Arbeitstage`, 'split']);
   if (t.segments?.length) items.push(['≡', `${t.segments.length} Segmente: ${t.segments.map((s) => `${s.name} (${s.duration}t)`).join(', ')}`, 'seg']);
   if (t.notes) items.push(['✎', t.notes, 'note']);
@@ -37,7 +41,7 @@ function Indicators({ t }: { t: Task }) {
   return (
     <>
       {items.map(([g, title, cls]) => (
-        <span key={cls} className={`ind ${cls}`} title={title}>
+        <span key={cls + g} className={`ind ${cls}`} title={title}>
           {g}
         </span>
       ))}
@@ -82,7 +86,7 @@ function headerMenu(key: string): MenuItem[] {
     setColumns(next);
   };
   const title = (k: string) => (k === 'info' ? 'Indikatoren' : (fieldDef(k, p)?.title ?? k));
-  const sortable = !['info', 'mode', 'preds', 'succs', 'notes', 'link', 'wbs', 'baseStart', 'baseFinish', 'variance'].includes(key);
+  const sortable = !['info', 'mode', 'preds', 'succs', 'notes', 'link', 'wbs', 'baseStart', 'baseFinish', 'variance', 'varianceStart', 'drivers', 'warn'].includes(key);
   const all = [...Object.keys(FIELDS), ...(p.customFields ?? []).map((f) => `cf:${f.id}`)];
   // AutoFilter: the values this column shows, to pick one
   const values = [...new Set(p.tasks.map((t) => display(t, key, p)))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
@@ -93,7 +97,7 @@ function headerMenu(key: string): MenuItem[] {
     else next[key] = v;
     set({ colFilters: next });
   };
-  const filterable = !['info', 'mode', 'baseStart', 'baseFinish', 'variance'].includes(key) && values.length > 0;
+  const filterable = !['info', 'mode', 'baseStart', 'baseFinish', 'variance', 'varianceStart', 'drivers', 'warn'].includes(key) && values.length > 0;
   return [
     { label: 'Aufsteigend sortieren', disabled: !sortable, run: () => set({ sort: { key, dir: 1 } }) },
     { label: 'Absteigend sortieren', disabled: !sortable, run: () => set({ sort: { key, dir: -1 } }) },
@@ -545,6 +549,12 @@ export function TaskGrid({ rows, range, ensureRow, base, variance }: Props) {
     if (key === 'variance') {
       const v = variance(t);
       return v === undefined ? '' : <span className={v > 0 ? 'late' : v < 0 ? 'early' : ''}>{v > 0 ? `+${v} t` : `${v} t`}</span>;
+    }
+    if (key === 'varianceStart') {
+      const b = base(t);
+      if (!b) return '';
+      const v = getCal(p.calendar).span(b.start, t.start);
+      return <span className={v > 0 ? 'late' : v < 0 ? 'early' : ''}>{v > 0 ? `+${v} t` : `${v} t`}</span>;
     }
     if (key === 'baseStart') return fmt(base(t)?.start);
     if (key === 'baseFinish') return fmt(base(t)?.finish);

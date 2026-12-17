@@ -11,6 +11,9 @@ import { LaneView } from './LaneView';
 import { ContextMenu } from './Menu';
 import { PrintDialog } from '../print/PrintDialog';
 import { CustomFieldsDialog, FilterDialog, PromptDialog, ReplaceDialog, SplitDialog } from './MoreDialogs';
+import { CalendarDialog, InspectorDialog, TemplatesDialog } from './PlanDialogs';
+import { BausteinDialog, BereicheDialog, FristenDialog, GewaehrleistungDialog, GewerkeDialog, PlanlaufDialog, TaktDialog, VergabeDialog } from './BauDialogs';
+import { CashflowDialog, ChangeReportDialog, StoerungenDialog, TrendDialog, UpdateProjectDialog, WegZeitDialog } from './ReportDialogs';
 import { FILTERS, GROUPS, type GroupBy } from './rows';
 import { TABLES } from './TaskGrid';
 
@@ -77,7 +80,7 @@ function Ribbon() {
   return (
     <div className="ribbon">
       <div className="tabs">
-        {['Datei', 'Vorgang', 'Projekt', 'Ansicht'].map((t) => (
+        {['Datei', 'Vorgang', 'Projekt', 'Bau', 'Berichte', 'Ansicht'].map((t) => (
           <button key={t} className={`tab${tab === t ? ' on' : ''}`} onClick={() => set({ ribbonTab: t })}>
             {t}
           </button>
@@ -96,7 +99,7 @@ function Ribbon() {
           <>
             <Group title="Neu">
               <Btn big icon="new" label="Leeres Projekt" onClick={actions.newBlank} />
-              <Btn big icon="template" label="HOAI-Vorlage" title="Neues Projekt mit den Leistungsphasen 0 bis 9" onClick={actions.newTemplate} />
+              <Btn big icon="template" label="Vorlagen" title="Neuer Plan aus einer Vorlage: Neubau nach HOAI, Sanierung, Mieterausbau, Projektsteuerung nach AHO oder eine eigene; aktuellen Plan als Vorlage speichern" onClick={() => set({ dialog: { type: 'templates' } })} />
             </Group>
             <Group title="Datei">
               <Btn big icon="open" label="Öffnen" title={isTauri ? 'Öffnen (⌘O): ProjectPlaner-Dateien und MS Project (.mpp, .mpt, XML)' : 'Öffnen (⌘O)'} onClick={actions.open} />
@@ -179,6 +182,7 @@ function Ribbon() {
             </Group>
             <Group title="Eigenschaften">
               <Btn big icon="info" label="Informationen" title="Informationen zum Vorgang (Doppelklick)" disabled={!n} onClick={actions.info} />
+              <Btn big icon="search" label="Inspektor" title="Vorgangsinspektor: Warum liegt dieser Vorgang hier?" disabled={n !== 1} onClick={actions.inspect} />
               <Stack>
                 <Btn icon="goto" label="Zum Vorgang" title="Diagramm zum markierten Vorgang scrollen (⌘⇧F5)" disabled={!n} onClick={() => actions.scrollTo()} />
                 <Btn icon="split" label="Unterbrechen" title="Vorgang unterbrechen: eine Pause innerhalb des Vorgangs" disabled={n !== 1 || !!sel[0]?.summary || (sel[0]?.duration ?? 0) < 2} onClick={actions.split} />
@@ -191,7 +195,32 @@ function Ribbon() {
           <>
             <Group title="Eigenschaften">
               <Btn big icon="project" label="Projekt-informationen" title="Projektinformationen: Name, Anfangstermin, Feiertage" onClick={() => set({ dialog: { type: 'project' } })} />
+              <Btn big icon="today" label="Arbeitszeit ändern" title="Kalender: Arbeitstage, Feiertage, Ausnahmen, weitere Kalender (z. B. 6-Tage-Woche)" onClick={() => set({ dialog: { type: 'calendar' } })} />
               <Btn big icon="fields" label="Eigene Felder" title="Eigene Spalten für diesen Plan: Text, Zahl, Datum, Kennzeichen, Auswahlliste, Ampel" onClick={() => set({ dialog: { type: 'customFields' } })} />
+            </Group>
+            <Group title="Berechnung">
+              <Btn big icon="auto" label="Jetzt berechnen" title="Plan neu berechnen (F9); nötig, wenn die automatische Berechnung aus ist" disabled={!app.project.calcOff} onClick={actions.calcNow} />
+              <Stack>
+                <label className="check small" title="Aus: Vorgänge bleiben, wo sie sind, bis „Jetzt berechnen“ gewählt wird">
+                  <input type="checkbox" checked={!app.project.calcOff} onChange={actions.toggleCalc} /> Automatisch berechnen
+                </label>
+                <span className="rnote">{app.project.fromFinish ? 'Rückwärts vom Projektende' : 'Vorwärts vom Projektanfang'}</span>
+              </Stack>
+            </Group>
+            <Group title="Fortschritt">
+              <Btn big icon="history" label="Projekt aktualisieren" title="Statusdatum setzen, Fortschritt wie geplant eintragen, nicht erledigte Arbeit hinter das Statusdatum verschieben" onClick={() => actions.tool('update')} />
+              <Stack>
+                <label className="check small" title="Linie vom Statusdatum zum tatsächlichen Stand jedes Vorgangs">
+                  <input type="checkbox" checked={app.progressLine} onChange={(e) => set({ progressLine: e.target.checked, view: 'gantt' })} /> Fortschrittslinie
+                </label>
+                <span className="rnote">Statusdatum: {app.project.statusDate === undefined ? 'heute' : fmt(app.project.statusDate)}</span>
+              </Stack>
+            </Group>
+            <Group title="Mehrere Projekte">
+              <Stack>
+                <Btn icon="import" label="Projekt einfügen" title="Eine andere Datei als Sammelvorgang mit ihren Vorgängen vor der markierten Zeile einfügen (als Kopie)" onClick={actions.insertProject} />
+                <Btn icon="copy" label="Projekte vergleichen" title="Änderungsbericht zwischen diesem Plan und einer anderen Datei" onClick={actions.compareFile} />
+              </Stack>
             </Group>
             <Group title="Terminstände">
               <Btn big icon="snapshot" label="Terminstände" title="Stand speichern, vergleichen, wiederherstellen" onClick={() => set({ dialog: { type: 'staende' } })} />
@@ -206,6 +235,68 @@ function Ribbon() {
                   ))}
                 </select>
               </label>
+            </Group>
+          </>
+        )}
+        {tab === 'Bau' && (
+          <>
+            <Group title="Struktur">
+              <Btn big icon="fields" label="Gewerke" title="Gewerke verwalten: Farbe, Reihenfolge, Kostengruppe nach DIN 276, Firma" onClick={() => actions.tool('gewerke')} />
+              <Btn big icon="summary" label="Bereiche" title="Bereiche als Baum: Bauteil, Bauabschnitt, Geschoss" onClick={() => actions.tool('bereiche')} />
+            </Group>
+            <Group title="Einfügen">
+              <Btn big icon="template" label="Baustein" title="Fertige Vorgangsfolge einfügen, z. B. Vergabe eines Gewerks, Planlauf, Estrich mit Trocknung" onClick={() => actions.tool('baustein')} />
+            </Group>
+            <Group title="Vergabe und Planung">
+              <Btn big icon="project" label="Vergabe-terminplan" title="Je Gewerk die Vergabe rückwärts vom Baubeginn: LV, Veröffentlichung, Angebotsfrist, Wertung, Zuschlag, Vorlauf" onClick={() => actions.tool('vergabe')} />
+              <Btn big icon="goto" label="Planlieferliste" title="Planlauf mit Prüf- und Freigabefristen, rückwärts vom Baubeginn je Gewerk" onClick={() => actions.tool('planlauf')} />
+              <Btn big icon="today" label="Fristenrechner" title="Mindestfristen nach VOB/A und VgV berechnen" onClick={() => actions.tool('fristen')} />
+            </Group>
+            <Group title="Bauablauf">
+              <Btn big icon="lanes" label="Taktplanung" title="Gewerkezug durch die Bereiche: Takte mit Verknüpfungen erzeugen" onClick={() => actions.tool('takt')} />
+              <Btn big icon="critical" label="Weg-Zeit-Diagramm" title="Gewerke als Linien durch die Bereiche über die Zeit" onClick={() => actions.tool('wegzeit')} />
+              <Stack>
+                <Btn icon="today" label="Vorschau 3 Wochen" title="Was in den nächsten drei Wochen läuft oder beginnt" onClick={() => actions.lookahead(3)} />
+                <Btn icon="today" label="Vorschau 6 Wochen" title="Was in den nächsten sechs Wochen läuft oder beginnt, für die Baubesprechung" onClick={() => actions.lookahead(6)} />
+                <button className="rb" disabled={!app.filter.startsWith('weeks:')} onClick={() => set({ filter: 'all' })}>
+                  Vorschau beenden
+                </button>
+              </Stack>
+            </Group>
+            <Group title="Abnahme">
+              <Btn big icon="milestone" label="Abnahme und Gewährleistung" title="Abnahme, Mängelbeseitigung und Ende der Gewährleistung je Gewerk (VOB/B 4 Jahre, BGB 5 Jahre)" onClick={() => actions.tool('gewaehr')} />
+            </Group>
+            <Group title="Geld">
+              <Btn big icon="excel" label="Mittelabfluss" title="Zahlungsplan aus den Kosten der Vorgänge: je Monat und als Summenkurve" onClick={() => actions.tool('cashflow')} />
+            </Group>
+          </>
+        )}
+        {tab === 'Berichte' && (
+          <>
+            <Group title="Soll-Ist">
+              <Btn big icon="history" label="Änderungsbericht" title="Was hat sich zwischen zwei Terminständen geändert: neu, entfallen, verschoben, Dauer geändert" onClick={() => actions.tool('changes')} />
+              <Btn big icon="critical" label="Meilenstein-Trend" title="Meilenstein-Trendanalyse über alle Terminstände" onClick={() => actions.tool('trend')} />
+              <Btn big icon="inactive" label="Störungen" title="Störungen und Behinderungen mit ihrer Auswirkung auf das Projektende" onClick={() => actions.tool('stoerungen')} />
+            </Group>
+            <Group title="Überwachung">
+              <Btn
+                big
+                icon="gantt"
+                label="Gantt Überwachung"
+                title="Tabelle „Überwachung“ mit Abweichungen und dem letzten Terminstand als graue Balken"
+                disabled={!app.project.terminstaende.length}
+                onClick={() => {
+                  const t = TABLES.find(([name]) => name === 'Überwachung');
+                  if (t) setColumns(t[1]);
+                  set({ view: 'gantt', compareId: app.compareId ?? app.project.terminstaende[app.project.terminstaende.length - 1]?.id });
+                }}
+              />
+              <Btn big icon="snapshot" label="Terminstände" title="Stand speichern, freigeben, vergleichen, als Entwurf öffnen" onClick={() => set({ dialog: { type: 'staende' } })} />
+            </Group>
+            <Group title="Weitere">
+              <Btn big icon="excel" label="Mittelabfluss" onClick={() => actions.tool('cashflow')} />
+              <Btn big icon="critical" label="Weg-Zeit-Diagramm" onClick={() => actions.tool('wegzeit')} />
+              <Btn big icon="copy" label="Projekte vergleichen" title="Änderungsbericht zwischen diesem Plan und einer anderen Datei" onClick={actions.compareFile} />
             </Group>
           </>
         )}
@@ -339,6 +430,14 @@ function Ribbon() {
             </Group>
             <Group title="Darstellung">
               <Btn big icon="critical" label="Kritischer Pfad" active={app.showCritical} onClick={() => set({ showCritical: !app.showCritical })} />
+              <Stack>
+                <label className="check small" title="Färbt zum markierten Vorgang: Vorgänger (gelb), steuernde Vorgänger (orange), Nachfolger (hellviolett), beeinflusste Nachfolger (violett)">
+                  <input type="checkbox" checked={app.path} onChange={(e) => set({ path: e.target.checked, view: 'gantt' })} /> Vorgangspfad
+                </label>
+                <label className="check small" title="Bahnenansicht: Verknüpfungen als Pfeile zeigen">
+                  <input type="checkbox" checked={app.laneLinks} onChange={(e) => set({ laneLinks: e.target.checked })} /> Pfeile in Bahnen
+                </label>
+              </Stack>
               <label className="rselect">
                 <span>Balkenfarbe nach</span>
                 <select value={app.colorBy} onChange={(e) => set({ colorBy: e.target.value as ColorBy })}>
@@ -353,6 +452,28 @@ function Ribbon() {
       </div>
     </div>
   );
+}
+
+/** The dialogs of the "Bau" and "Berichte" tabs. */
+function Tool({ name, other }: { name: string; other?: { name: string; tasks: import('../core/types').Task[] } }) {
+  const onClose = () => set({ dialog: null });
+  switch (name) {
+    case 'vergabe': return <VergabeDialog onClose={onClose} />;
+    case 'planlauf': return <PlanlaufDialog onClose={onClose} />;
+    case 'takt': return <TaktDialog onClose={onClose} />;
+    case 'fristen': return <FristenDialog onClose={onClose} />;
+    case 'gewaehr': return <GewaehrleistungDialog onClose={onClose} />;
+    case 'baustein': return <BausteinDialog onClose={onClose} />;
+    case 'gewerke': return <GewerkeDialog onClose={onClose} />;
+    case 'bereiche': return <BereicheDialog onClose={onClose} />;
+    case 'changes': return <ChangeReportDialog onClose={onClose} other={other} />;
+    case 'trend': return <TrendDialog onClose={onClose} />;
+    case 'cashflow': return <CashflowDialog onClose={onClose} />;
+    case 'wegzeit': return <WegZeitDialog onClose={onClose} />;
+    case 'stoerungen': return <StoerungenDialog onClose={onClose} />;
+    case 'update': return <UpdateProjectDialog onClose={onClose} />;
+    default: return null;
+  }
 }
 
 export function App() {
@@ -376,6 +497,11 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey;
       const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
       const k = e.key.toLowerCase();
+      if (e.key === 'F9') {
+        e.preventDefault();
+        actions.calcNow();
+        return;
+      }
       if (e.key === 'F5' && !inField) {
         // F5: Gehe zu; with ⌘⇧: scroll the chart to the selected task
         e.preventDefault();
@@ -446,6 +572,7 @@ export function App() {
           Projekt: {fmt(p.start)} – {fmt(projectFinish(p))}
         </span>
         <span>Heute: {fmt(today())}</span>
+        {p.calcOff && <span className="tag" title="F9 berechnet den Plan einmal">Berechnung aus</span>}
         {app.compareId !== undefined && <span className="tag">Vergleich: {p.terminstaende.find((t) => t.id === app.compareId)?.name}</span>}
         {app.message && (
           <span className="warn" onClick={() => set({ message: undefined })} title="Klicken zum Ausblenden">
@@ -473,6 +600,10 @@ export function App() {
       {app.dialog?.type === 'customFields' && <CustomFieldsDialog />}
       {app.dialog?.type === 'filter' && <FilterDialog />}
       {app.dialog?.type === 'print' && <PrintDialog />}
+      {app.dialog?.type === 'calendar' && <CalendarDialog />}
+      {app.dialog?.type === 'inspector' && <InspectorDialog key={app.dialog.id} id={app.dialog.id} />}
+      {app.dialog?.type === 'templates' && <TemplatesDialog />}
+      {app.dialog?.type === 'tool' && <Tool name={app.dialog.name} other={app.dialog.other} />}
       {app.dialog?.type === 'prompt' && <PromptDialog key={app.dialog.title} {...app.dialog} />}
       <ContextMenu />
     </div>

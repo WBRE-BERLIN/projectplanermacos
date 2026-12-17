@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getCal } from '../core/calendar';
+import { taskCal } from '../core/calendar';
 import { CUSTOM_TYPES, customKey, setCustomFields } from '../core/custom';
 import { fmt } from '../core/dates';
 import { addSplit, TEXT_FIELDS, updateTask } from '../core/ops';
@@ -115,7 +115,7 @@ export function SplitDialog({ id }: { id: number }) {
   const [error, setError] = useState('');
   if (!t) return null;
   const splits = validSplits(t);
-  const parts = workParts(t, getCal(p.calendar));
+  const parts = workParts(t, taskCal(p, t));
   const add = () => {
     let message = '';
     apply((proj) => {
@@ -253,7 +253,7 @@ export function CustomFieldsDialog() {
   );
 }
 
-const NO_FILTER = ['info', 'mode', 'baseStart', 'baseFinish', 'variance'];
+const NO_FILTER = ['info', 'mode', 'baseStart', 'baseFinish', 'variance', 'varianceStart'];
 const emptyFilter = (): CustomFilter => ({ name: '', any: false, conds: [{ key: 'name', op: 'contains', value: '' }] });
 
 /** "Eigener Filter": conditions on columns, kept under a name. */

@@ -7,7 +7,7 @@ import type { Row } from './rows';
 
 /** The table as on screen, for Excel: headings, then one line per task. Dates and numbers stay dates and numbers. */
 export function exportTable(p: Project, rows: Row[], columns: ColState[]): { cells: Cell[][]; widths: number[] } {
-  const cols = columns.filter((c) => c.key !== 'info' && c.key !== 'mode' && !['baseStart', 'baseFinish', 'variance'].includes(c.key) && fieldDef(c.key, p));
+  const cols = columns.filter((c) => c.key !== 'info' && c.key !== 'mode' && !['baseStart', 'baseFinish', 'variance', 'varianceStart'].includes(c.key) && fieldDef(c.key, p));
   const value = (t: Task, key: string): Cell => {
     const kind = kindOf(key, p);
     if (kind === 'date') {

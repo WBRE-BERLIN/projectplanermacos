@@ -15,9 +15,9 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 | M0 | Moabit | Grundgerüst | Pläne anlegen, rechnen, als Gantt und in Bahnen sehen, mit MS Project austauschen | ✅ |
 | M1 | Wedding | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ✅ |
 | M2 | Kreuzberg | Drucken und PDF | Ein Plan lässt sich an Bauherr und Firmen herausgeben | ✅ |
-| M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ |
-| M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ◐ |
-| M5 | Britz | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ◐ |
+| M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ (offen: Stunden und Minuten) |
+| M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ✅ |
+| M5 | Britz | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ✅ |
 | M6 | Schöneberg | Ansichten und Formatierung | Alle gängigen Ansichten, Balken und Zeitskala frei gestaltbar | ◐ |
 | M7 | Westend | WBRE-Vorlage | Export im WBRE-Layout | ☐ |
 | M8 | Tegel | Ressourcen und Kosten | Kapazitäten, Auslastung, Kosten | ☐ |
@@ -131,109 +131,117 @@ Bekannte Grenzen von M2:
 
 ---
 
-## M3 „Dahlem“ – Terminberechnung vollständig
+## M3 „Dahlem“ – Terminberechnung vollständig ◐
 
 Ziel: In jedem Fall dieselben Termine wie MS Project.
 
 **Zeit**
 - ☐ Rechnen in Stunden und Minuten statt ganzen Tagen; Uhrzeiten an Anfang und Ende
-- ☐ Dauereinheiten Minuten, Stunden, Tage, Wochen, Monate; fortlaufende Dauer (z. B. Trocknungszeit über das Wochenende)
-- ☐ Geschätzte Dauer (`5t?`)
-- ☐ Zeitabstand in Prozent und als fortlaufende Zeit
+- ◐ Dauereinheiten Tage, Wochen, Monate und fortlaufende Dauer (`3ft`, `2fw`, z. B. Trocknungszeit über das Wochenende); offen: Minuten und Stunden
+- ✅ Geschätzte Dauer (`5t?`)
+- ✅ Zeitabstand in Prozent und als fortlaufende Zeit
 
 **Kalender**
-- ☐ Dialog „Arbeitszeit ändern“: Arbeitszeiten je Wochentag, Ausnahmen, wiederkehrende Ausnahmen
-- ☐ Mehrere Basiskalender (z. B. 5-Tage-Woche, 6-Tage-Woche, Durchlaufbetrieb)
-- ☐ Vorgangskalender und Ressourcenkalender
-- ☐ Schulferien, Betriebsferien, Winterpause als fertige Kalenderbausteine (eigen)
+- ◐ Dialog „Arbeitszeit ändern“: Arbeitstage je Wochentag, Ausnahmen, jährlich wiederkehrende Ausnahmen; offen: Uhrzeiten je Tag
+- ✅ Mehrere Basiskalender (5-Tage-Woche, 6-Tage-Woche, 4-Tage-Woche, Durchlaufbetrieb)
+- ◐ Vorgangskalender; Ressourcenkalender kommen mit den Ressourcen in M8
+- ◐ Betriebsferien, Winterpause, Winterbaupause und Brückentage als fertige Kalenderbausteine (eigen); offen: Schulferien (dafür fehlt eine verlässliche Datenquelle)
 
 **Berechnung**
-- ☐ Rückwärtsrechnung ab Projektende
-- ◐ Freier Puffer vorhanden; offen: Anfangs- und Endpuffer
-- ☐ Vorgangsarten: feste Dauer, feste Arbeit, feste Einheiten; leistungsgesteuert
-- ☐ Mehrere kritische Wege, Schwelle für „kritisch“ einstellbar
-- ☐ Berechnung ein-/ausschalten (manuell neu berechnen)
-- ☐ Vorgangspfad hervorheben: Vorgänger, steuernde Vorgänger, Nachfolger, beeinflusste Nachfolger
-- ☐ Vorgangsinspektor: „Warum liegt dieser Vorgang hier?“
-- ☐ Warnungen und Vorschläge bei manuell geplanten Vorgängen
+- ✅ Rückwärtsrechnung ab Projektende
+- ✅ Freier Puffer, Anfangs- und Endpuffer
+- ☐ Vorgangsarten: feste Dauer, feste Arbeit, feste Einheiten; leistungsgesteuert → gehört zu den Ressourcen, nach M8 verschoben
+- ✅ Mehrere kritische Wege, Schwelle für „kritisch“ einstellbar
+- ✅ Berechnung ein-/ausschalten, mit F9 einmal neu berechnen
+- ✅ Vorgangspfad hervorheben: Vorgänger, steuernde Vorgänger, Nachfolger, beeinflusste Nachfolger
+- ✅ Vorgangsinspektor: „Warum liegt dieser Vorgang hier?“
+- ✅ Warnungen und Vorschläge bei manuell geplanten Vorgängen
 
 **Austausch mit MS Project**
-- ☐ Unterbrochene Vorgänge aus mpp/XML lesen und ins XML schreiben
-- ☐ Eigene Felder auf die benutzerdefinierten Felder von MS Project abbilden (Text, Zahl, Datum, Kennzeichen)
+- ☐ Unterbrochene Vorgänge aus mpp/XML lesen und ins XML schreiben (das XML-Format von MS Project kennt die Unterbrechung nur über Zuweisungen)
+- ◐ Eigene Felder auf die benutzerdefinierten Felder von MS Project abbilden (Text, Zahl, Datum, Kennzeichen) – gebaut, gegen ein echtes MS Project noch nicht geprüft
+- ✅ Fortlaufende und geschätzte Dauer, Zeitabstände in Prozent, Statusdatum, Rechenrichtung im XML
 
 **Mehrere Projekte**
-- ☐ Teilprojekte einfügen (Masterprojekt)
+- ◐ Projekt einfügen: Der andere Plan kommt als Kopie unter einen Sammelvorgang; offen: verknüpftes Teilprojekt, das sich mit der Quelldatei ändert
 - ☐ Verknüpfungen zwischen Projekten
 
-🏁 **Meilenstein M3 „Dahlem“:** Zehn echte WBRE-Pläne aus MS Project ergeben nach dem Import bei jedem Vorgang dieselben Termine.
+🏁 **Meilenstein M3 „Dahlem“:** Zehn echte WBRE-Pläne aus MS Project ergeben nach dem Import bei jedem Vorgang dieselben Termine. – Noch nicht nachgewiesen; dafür braucht es die Pläne und ein MS Project zum Gegenprüfen.
 
 ---
 
-## M4 „Friedenau“ – Fortschritt und Soll-Ist
+## M4 „Friedenau“ – Fortschritt und Soll-Ist ✅
 
 Ziel: Pläne fortschreiben und Abweichungen belegen.
 
 **Fortschreiben**
 - ✅ % abgeschlossen; begonnene Vorgänge bleiben am tatsächlichen Anfang
-- ☐ Tatsächliches Ende, verbleibende Dauer, tatsächliche Dauer
-- ☐ Statusdatum; „Projekt aktualisieren“ bis zum Statusdatum
-- ☐ Nicht erledigte Arbeit hinter das Statusdatum verschieben
-- ☐ Fortschrittslinien im Diagramm
-- ☐ „Wie geplant aktualisieren“
+- ✅ Tatsächliches Ende, verbleibende Dauer, tatsächliche Dauer
+- ✅ Statusdatum; „Projekt aktualisieren“ bis zum Statusdatum
+- ✅ Nicht erledigte Arbeit hinter das Statusdatum verschieben
+- ◐ Fortschrittslinie im Diagramm (am Bildschirm; im Druck noch nicht)
+- ✅ „Wie geplant aktualisieren“
 
 **Terminstände (eigen, ersetzt die Basispläne)**
 - ✅ Stand speichern, vergleichen, wiederherstellen
-- ☐ Zwei beliebige Stände miteinander vergleichen
-- ☐ Änderungsbericht zwischen zwei Ständen: neu, entfallen, verschoben, Dauer geändert
-- ☐ Kommentar, Anlass und Freigabe je Stand (z. B. „freigegeben durch Bauherr am …“)
-- ☐ Basispläne aus mpp-Dateien als Terminstände übernehmen
-- ☐ Ansicht „Gantt Überwachung“ mit Abweichungsspalten
-- ☐ Entwürfe: einen Stand als Variante weiterbearbeiten, ohne den Hauptplan zu ändern
+- ✅ Zwei beliebige Stände miteinander vergleichen
+- ✅ Änderungsbericht zwischen zwei Ständen: neu, entfallen, verschoben, Dauer geändert
+- ✅ Kommentar, Anlass und Freigabe je Stand (z. B. „freigegeben durch Bauherr am …“)
+- ✅ Basispläne aus mpp-Dateien als Terminstände übernehmen; Terminstände gehen als Basispläne ins XML
+- ✅ Tabelle „Überwachung“ mit Abweichungsspalten
+- ✅ Entwürfe: einen Stand als Variante öffnen und weiterbearbeiten, ohne den Hauptplan zu ändern
 
 **Auswertung**
-- ☐ Meilenstein-Trendanalyse (eigen)
-- ☐ Störungen und Behinderungen am Vorgang festhalten, mit Auswirkung auf das Projektende (eigen)
-- ☐ Projekte vergleichen (zwei Dateien)
+- ✅ Meilenstein-Trendanalyse (eigen)
+- ✅ Störungen und Behinderungen am Vorgang festhalten, mit Auswirkung auf das Projektende (eigen)
+- ✅ Projekte vergleichen (zwei Dateien)
 
 🏁 **Meilenstein M4 „Friedenau“:** Der monatliche Terminbericht mit Soll-Ist-Vergleich entsteht aus dem Plan, ohne Excel.
 
 ---
 
-## M5 „Britz“ – Bau-Funktionen (eigen)
+## M5 „Britz“ – Bau-Funktionen (eigen) ✅
 
 Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt.
 
 **Struktur**
 - ✅ Leistungsphase, Gewerk, Bereich je Vorgang
-- ☐ Gewerke verwalten: Farben, Reihenfolge, Kostengruppe nach DIN 276, Firma
-- ☐ Bereiche als Baum: Bauteil, Bauabschnitt, Geschoss
-- ☐ Kennzeichen „Vertragstermin“ und „vertragsstrafenbewehrt“
-- ☐ Beteiligte je Vorgang: Bauherr, Planer, Firma, Behörde
+- ✅ Gewerke verwalten: Farben, Reihenfolge, Kostengruppe nach DIN 276, Firma
+- ✅ Bereiche als Baum: Bauteil, Bauabschnitt, Geschoss
+- ✅ Kennzeichen „Vertragstermin“ und „vertragsstrafenbewehrt“
+- ✅ Beteiligte je Vorgang: Bauherr, Planer, Firma, Behörde
 
 **Vorlagen**
 - ✅ Neubau nach HOAI LPH 0–9
-- ☐ Sanierung im Bestand, Mieterausbau
-- ☐ Projektsteuerung nach AHO, Projektstufen 1–5
-- ☐ Eigene Vorlagen speichern; Vorgangsbausteine (z. B. „Vergabe eines Gewerks“) in einen Plan einfügen
-- ☐ Segment-Vorlagen (z. B. Estrich: Dämmung, Einbau, Trocknung)
+- ✅ Sanierung im Bestand, Mieterausbau
+- ✅ Projektsteuerung nach AHO, Projektstufen 1–5
+- ✅ Eigene Vorlagen speichern; Vorgangsbausteine (z. B. „Vergabe eines Gewerks“) in einen Plan einfügen
+- ✅ Segment-Vorlagen (z. B. Estrich: Dämmung, Einbau, Trocknung)
 
 **Vergabe und Planung**
-- ☐ Vergabeterminplan: je Gewerk LV, Veröffentlichung, Angebotsfrist, Wertung, Zuschlag, Vorlauf bis Baubeginn
-- ☐ Fristenrechner für VOB/A und VgV
-- ☐ Planlieferliste: Planlauf mit Prüf- und Freigabefristen, rückwärts vom Baubeginn je Gewerk
+- ✅ Vergabeterminplan: je Gewerk LV, Veröffentlichung, Angebotsfrist, Wertung, Zuschlag, Vorlauf bis Baubeginn
+- ◐ Fristenrechner für VOB/A und VgV – die hinterlegten Fristen und Paragraphen sind noch nicht gegen den aktuellen Gesetzesstand geprüft; alle Werte lassen sich im Dialog überschreiben
+- ✅ Planlieferliste: Planlauf mit Prüf- und Freigabefristen, rückwärts vom Baubeginn je Gewerk
 
 **Bauablauf**
-- ◐ Bahnenansicht (vorhanden; offen: Vorgänge zwischen Bahnen ziehen, Bahnen ein-/ausblenden, Abhängigkeiten anzeigen)
-- ☐ Taktplanung: Gewerkezug durch Bereiche, Takte erzeugen
-- ☐ Weg-Zeit-Diagramm
-- ☐ Vorschau der nächsten Wochen für die Baubesprechung (z. B. 6 Wochen)
-- ☐ Trocknungs- und Aushärtezeiten als fortlaufende Zeit
-- ☐ Abnahmen, Mängelfristen und Gewährleistungsfristen
+- ✅ Bahnenansicht: Vorgänge zwischen Bahnen ziehen, Bahnen ein-/ausblenden, Abhängigkeiten anzeigen
+- ✅ Taktplanung: Gewerkezug durch Bereiche, Takte erzeugen
+- ✅ Weg-Zeit-Diagramm
+- ✅ Vorschau der nächsten 3, 6 oder 12 Wochen für die Baubesprechung
+- ✅ Trocknungs- und Aushärtezeiten als fortlaufende Zeit
+- ◐ Abnahmen, Mängelfristen und Gewährleistungsfristen – Fristen wie beim Fristenrechner noch ungeprüft
 
 **Geld**
-- ☐ Zahlungsplan und Mittelabfluss aus dem Terminplan
+- ✅ Zahlungsplan und Mittelabfluss aus dem Terminplan (Kosten je Vorgang, gleichmäßig über die Dauer verteilt)
 
 🏁 **Meilenstein M5 „Britz“:** Ein Vergabeterminplan für 20 Gewerke entsteht in zehn Minuten aus Vorlagen.
+
+**Bekannte Grenzen von M3 bis M5**
+- Alles ist im Browser und mit automatischen Tests geprüft, auf einem Mac noch nicht ausprobiert.
+- Gerechnet wird in ganzen Tagen.
+- Vergabe-, Planlauf- und Taktgenerator legen Vorgänge mit festen Terminen an („Anfang nicht früher als“) und können den Projektanfang vorziehen.
+- Der Mittelabfluss zählt Beträge an Sammelvorgängen mit und beachtet Unterbrechungen nicht.
+- Fortschrittslinie und das Zeichen § für Vertragstermine fehlen im Druck.
 
 ---
 
@@ -285,7 +293,9 @@ Braucht die Vorlagendatei.
 - ☐ Ansichten: Ressource Tabelle, Ressource Einsatz, Vorgang Einsatz, Ressource Grafik, Teamplaner
 - ☐ Überlastung erkennen, Kapazitätsabgleich
 - ☐ Arbeitsprofile
-- ☐ Kostensätze, feste Kosten, Kosten je Vorgang und Projekt, Budget
+- ☐ Vorgangsarten: feste Dauer, feste Arbeit, feste Einheiten; leistungsgesteuert (aus M3 hierher verschoben)
+- ☐ Ressourcenkalender (aus M3 hierher verschoben)
+- ◐ Kosten je Vorgang und Mittelabfluss (seit M5); offen: Kostensätze, feste Kosten, Budget
 - ☐ Ertragswertanalyse (Earned Value)
 - ☐ Gemeinsamer Ressourcenpool über mehrere Projekte; Anbindung an die WBRE-Kapazitätsplanung (eigen)
 

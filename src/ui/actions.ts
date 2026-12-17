@@ -1,10 +1,13 @@
 import { exportMspdi, importMspdi } from '../core/mspdi';
 import {
-  addLink, deleteTasks, deserialize, indent, insertTask, linkTasks, moveTask, pasteTasks, serialize, setPercent,
+  addLink, asTemplate, deleteTasks, deserialize, indent, insertProject, insertTask, linkTasks, moveTask, pasteTasks, serialize, setPercent,
   clearSplits, replaceText, showOutlineLevel, TEXT_FIELDS, unlinkTasks, updateTasks, withSubtrees,
 } from '../core/ops';
 import { parseDate, today } from '../core/dates';
-import { projectFinish } from '../core/scheduler';
+import { projectFinish, schedule } from '../core/scheduler';
+import { ahoTemplate, mieterausbauTemplate, sanierungTemplate } from '../core/bau';
+import { newProject } from '../core/ops';
+import type { Project } from '../core/types';
 import { hoaiTemplate } from '../core/templates';
 import { isTauri, openAnyProject, openBytes, openMsProject, saveBytes, saveText } from '../files';
 import { importTable } from '../core/tabular';
@@ -28,9 +31,98 @@ async function guard(fn: () => Promise<void>) {
   }
 }
 
+const TEMPLATES_KEY = 'projectplaner.templates';
+
+export interface OwnTemplate {
+  name: string;
+  text: string;
+}
+
+/** Plans the user has kept as a starting point; they live with the app, not in a plan. */
+export function ownTemplates(): OwnTemplate[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(TEMPLATES_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x?.name === 'string' && typeof x?.text === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function storeTemplates(list: OwnTemplate[]) {
+  try {
+    localStorage.setItem(TEMPLATES_KEY, JSON.stringify(list));
+  } catch {
+    set({ message: 'Die Vorlage ließ sich nicht speichern (Speicher voll).' });
+  }
+}
+
+export const BUILT_IN_TEMPLATES: [string, string, () => Project][] = [
+  ['Neubau nach HOAI', 'Leistungsphasen 0 bis 9 mit den üblichen Vorgängen und Verknüpfungen', hoaiTemplate],
+  ['Sanierung im Bestand', 'Bestandsaufnahme, Schadstoffe, Rückbau, Sanierung in Abschnitten', sanierungTemplate],
+  ['Mieterausbau', 'Mieterplanung, Vermieterfreigaben, Ausbau, Übergabe', mieterausbauTemplate],
+  ['Projektsteuerung nach AHO', 'Projektstufen 1 bis 5 mit den Handlungsbereichen', ahoTemplate],
+];
+
+/** Opens a project file of any kind and returns the plan in it. */
+async function pickProject(): Promise<{ project: Project; name: string } | undefined> {
+  const f = await openAnyProject();
+  if (!f) return undefined;
+  const name = f.name.replace(/\.(wbplan|xml|mpp|mpt)$/i, '');
+  return { project: f.kind === 'wbplan' ? deserialize(f.text) : importMspdi(f.text), name };
+}
+
 export const actions = {
   newBlank: () => confirmDiscard() && newBlank(),
   newTemplate: () => confirmDiscard() && load(hoaiTemplate(), 'Unbenannt'),
+  /** A new plan from a built-in or an own template, starting on the Monday of this week. */
+  newFrom: (make: () => Project) => {
+    if (!confirmDiscard()) return;
+    load(asTemplate(make(), newProject().start), 'Unbenannt');
+  },
+  newFromOwn: (t: OwnTemplate) => {
+    if (!confirmDiscard()) return;
+    guard(async () => load(asTemplate(deserialize(t.text), newProject().start, t.name), 'Unbenannt'));
+  },
+  saveTemplate: (name: string) => {
+    const p = getState().project;
+    storeTemplates([...ownTemplates().filter((t) => t.name !== name), { name, text: serialize(asTemplate(p, p.start, name)) }]);
+    set({ message: `Vorlage „${name}“ gespeichert.` });
+  },
+  deleteTemplate: (name: string) => storeTemplates(ownTemplates().filter((t) => t.name !== name)),
+  /** "Teilprojekt einfügen": another file as a summary with its tasks, before the marked row. */
+  insertProject: () =>
+    guard(async () => {
+      const f = await pickProject();
+      if (!f) return;
+      const s = getState();
+      const at = s.selection.length ? s.project.tasks.findIndex((t) => t.id === s.selection[0]) : s.project.tasks.length;
+      let ids: number[] = [];
+      apply((p) => {
+        const r = insertProject(p, at < 0 ? p.tasks.length : at, f.project, f.project.name || f.name);
+        ids = r.ids;
+        return r.project;
+      });
+      if (ids.length) set({ selection: [ids[0]], scrollTo: { id: ids[0], n: Date.now() }, message: `${ids.length - 1} Vorgänge aus „${f.name}“ als Kopie eingefügt.` });
+    }),
+  /** "Projekte vergleichen": the change report between this plan and another file. */
+  compareFile: () =>
+    guard(async () => {
+      const f = await pickProject();
+      if (f) set({ dialog: { type: 'tool', name: 'changes', other: { name: f.name, tasks: f.project.tasks } } });
+    }),
+  /** F9: calculate once while the automatic calculation is switched off. */
+  calcNow: () => apply((p) => ({ ...schedule({ ...p, calcOff: undefined }), calcOff: p.calcOff })),
+  toggleCalc: () => apply((p) => schedule({ ...p, calcOff: p.calcOff ? undefined : true })),
+  tool: (name: string) => set({ dialog: { type: 'tool', name } }),
+  inspect: () => {
+    const id = getState().selection[0];
+    if (id !== undefined) set({ dialog: { type: 'inspector', id } });
+  },
+  /** The coming weeks for the site meeting: filter, and the chart at the status date. */
+  lookahead: (weeks: number) => {
+    const p = getState().project;
+    set({ filter: `weeks:${weeks}`, highlight: false, scrollDate: { day: p.statusDate ?? todayDay(), n: Date.now() } });
+  },
   open: () =>
     guard(async () => {
       if (!confirmDiscard()) return;
@@ -283,6 +375,7 @@ export function taskMenu(): MenuItem[] {
     { label: allOff ? 'Aktivieren' : 'Deaktivieren', disabled: !n, run: () => actions.setInactive(!allOff) },
     { label: 'Vorgang unterbrechen …', disabled: n !== 1 || !!sel[0]?.summary || (sel[0]?.duration ?? 0) < 2, run: actions.split },
     { label: 'Zum Vorgang scrollen', hint: '⌘⇧F5', disabled: !n, run: () => actions.scrollTo() },
+    { label: 'Vorgangsinspektor …', disabled: n !== 1, run: actions.inspect },
     { label: 'Informationen …', disabled: !n, run: actions.info },
   ];
 }

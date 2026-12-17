@@ -1,6 +1,6 @@
-import { getCal } from './calendar';
-import { day, parseDuration, today, ymd } from './dates';
-import { leafDuration, parents, pauseDays, schedule, validSplits } from './scheduler';
+import { taskCal } from './calendar';
+import { day, parseDurationEx, today, ymd } from './dates';
+import { leafDuration, parents, pauseDays, schedule, stoerDays, validSplits } from './scheduler';
 import type { Link, LinkType, Project, Split, Task, Terminstand } from './types';
 import { LINK_DE } from './types';
 
@@ -80,14 +80,31 @@ export function visibleRows(tasks: Task[]): number[] {
 
 const DE_TO_TYPE: Record<string, LinkType> = { EA: 'FS', AA: 'SS', EE: 'FF', AE: 'SF', FS: 'FS', SS: 'SS', FF: 'FF', SF: 'SF' };
 
+/** Type and lag of a link as MS Project writes them: "", "AA", "EA+2t", "EA+3ft", "AA+50%". */
+export function linkText(l: Link): string {
+  const type = l.type === 'FS' && !l.lag ? '' : LINK_DE[l.type];
+  const unit = l.unit === '%' ? '%' : l.unit === 'e' ? 'ft' : 't';
+  const lag = l.lag ? `${l.lag > 0 ? '+' : '-'}${Math.abs(l.lag)}${unit}` : '';
+  return `${type}${lag}`;
+}
+
+/** Reads a lag such as "2t", "1w", "3ft" or "50%". */
+export function parseLag(text: string): { lag: number; unit?: 'e' | '%' } | undefined {
+  const s = text.trim();
+  if (!s) return { lag: 0 };
+  const pct = /^(\d+(?:[.,]\d+)?)\s*%$/.exec(s);
+  if (pct) return { lag: Math.round(parseFloat(pct[1].replace(',', '.'))), unit: '%' };
+  const d = parseDurationEx(s);
+  if (!d || d.estimated) return undefined;
+  return d.elapsed ? { lag: d.days, unit: 'e' } : { lag: d.days };
+}
+
 export function formatPreds(task: Task, tasks: Task[]): string {
   return task.preds
     .map((l) => {
       const row = tasks.findIndex((t) => t.id === l.pred) + 1;
       if (!row) return '';
-      const type = l.type === 'FS' && !l.lag ? '' : LINK_DE[l.type];
-      const lag = l.lag ? `${l.lag > 0 ? '+' : '-'}${Math.abs(l.lag)}t` : '';
-      return `${row}${type}${lag}`;
+      return `${row}${linkText(l)}`;
     })
     .filter(Boolean)
     .join(';');
@@ -99,19 +116,16 @@ export function parsePreds(text: string, tasks: Task[]): Link[] | undefined {
   for (const part of text.split(/[;,]/)) {
     const s = part.trim();
     if (!s) continue;
-    const m = /^(\d+)\s*([A-Za-z]{2})?\s*(?:([+-])\s*(\d+(?:[.,]\d+)?\s*[A-Za-z]*))?$/.exec(s);
+    const m = /^(\d+)\s*([A-Za-z]{2})?\s*(?:([+-])\s*(\d+(?:[.,]\d+)?\s*(?:[A-Za-z]*|%)))?$/.exec(s);
     if (!m) return undefined;
     const target = tasks[+m[1] - 1];
     if (!target) return undefined;
     const type = m[2] ? DE_TO_TYPE[m[2].toUpperCase()] : 'FS';
     if (!type) return undefined;
-    let lag = 0;
-    if (m[4]) {
-      const d = parseDuration(m[4]);
-      if (d === undefined) return undefined;
-      lag = m[3] === '-' ? -d : d;
-    }
-    if (!out.some((l) => l.pred === target.id)) out.push({ pred: target.id, type, lag });
+    const lag = parseLag(m[4] ?? '');
+    if (!lag) return undefined;
+    if (m[3] === '-') lag.lag = -lag.lag;
+    if (!out.some((l) => l.pred === target.id)) out.push({ pred: target.id, type, ...lag });
   }
   return out;
 }
@@ -139,9 +153,27 @@ export function setPercent(p: Project, ids: number[], percent: number): Project 
     p,
     p.tasks.map((t) => {
       if (!set.has(t.id) || t.summary) return t;
-      return { ...t, percent, actualStart: percent > 0 ? (t.actualStart ?? t.start) : undefined };
+      return { ...t, percent, actualStart: percent > 0 ? (t.actualStart ?? t.start) : undefined, actualFinish: percent >= 100 ? (t.actualFinish ?? t.finish) : undefined };
     }),
   );
+}
+
+/**
+ * Reports when work really began or ended. An actual finish completes the task;
+ * taking it away again leaves the task in progress.
+ */
+export function setActual(p: Project, id: number, patch: { actualStart?: number | null; actualFinish?: number | null }): Project {
+  const t = p.tasks.find((x) => x.id === id);
+  if (!t || t.summary) return p;
+  const next: Partial<Task> = {};
+  if (patch.actualStart === null) Object.assign(next, { actualStart: undefined, actualFinish: undefined, percent: 0 });
+  else if (patch.actualStart !== undefined) Object.assign(next, { actualStart: patch.actualStart, percent: Math.max(1, t.percent) });
+  if (patch.actualFinish === null) Object.assign(next, { actualFinish: undefined, percent: t.percent >= 100 ? 50 : t.percent });
+  else if (patch.actualFinish !== undefined) {
+    const start = Math.min(next.actualStart ?? t.actualStart ?? t.start, patch.actualFinish);
+    Object.assign(next, { actualStart: start, actualFinish: patch.actualFinish, percent: 100 });
+  }
+  return updateTask(p, id, next);
 }
 
 export function updateTasks(p: Project, ids: number[], patch: Partial<Task>): Project {
@@ -165,7 +197,7 @@ export function setFinish(p: Project, id: number, date: number): Project {
   const t = p.tasks.find((x) => x.id === id);
   if (!t || t.summary) return p;
   if (t.manual) {
-    const d = getCal(p.calendar).workdaysBetween(t.start, date) - pauseDays(t);
+    const d = taskCal(p, t).workdaysBetween(t.start, date) - pauseDays(t) - stoerDays(t);
     return updateTask(p, id, { duration: Math.max(0, d), segments: undefined });
   }
   return updateTask(p, id, { constraint: 'FNET', constraintDate: date });
@@ -175,7 +207,7 @@ export function setFinish(p: Project, id: number, date: number): Project {
 export function setDurationByFinish(p: Project, id: number, date: number): Project {
   const t = p.tasks.find((x) => x.id === id);
   if (!t || t.summary) return p;
-  const d = Math.max(1, getCal(p.calendar).workdaysBetween(t.start, date) - pauseDays(t));
+  const d = Math.max(1, taskCal(p, t).workdaysBetween(t.start, date) - pauseDays(t) - stoerDays(t));
   return setDuration(p, id, d);
 }
 
@@ -301,7 +333,7 @@ export function addLink(p: Project, predId: number, succId: number, type: LinkTy
 
 // ---------- Terminstände ----------
 
-export function addTerminstand(p: Project, name: string): Project {
+export function addTerminstand(p: Project, name: string, meta: Pick<Terminstand, 'anlass' | 'comment'> = {}): Project {
   const id = p.terminstaende.reduce((m, t) => Math.max(m, t.id), 0) + 1;
   const ts: Terminstand = {
     id,
@@ -309,8 +341,23 @@ export function addTerminstand(p: Project, name: string): Project {
     created: new Date().toISOString(),
     tasks: p.tasks.map((t) => ({ ...t, preds: t.preds.map((l) => ({ ...l })), segments: t.segments?.map((s) => ({ ...s })) })),
     start: p.start,
+    ...(meta.anlass ? { anlass: meta.anlass } : {}),
+    ...(meta.comment ? { comment: meta.comment } : {}),
   };
   return { ...p, terminstaende: [...p.terminstaende, ts] };
+}
+
+export function updateTerminstand(p: Project, id: number, patch: Partial<Terminstand>): Project {
+  return { ...p, terminstaende: p.terminstaende.map((t) => (t.id === id ? { ...t, ...patch } : t)) };
+}
+
+/** A saved state as a plan of its own, to try things out without touching the main plan. */
+export function draftFrom(p: Project, id: number): Project | undefined {
+  const ts = p.terminstaende.find((t) => t.id === id);
+  if (!ts) return undefined;
+  const tasks = ts.tasks.map((t) => ({ ...t, preds: t.preds.map((l) => ({ ...l })), segments: t.segments?.map((s) => ({ ...s })) }));
+  // the draft keeps the state it came from, so that it can be compared with it
+  return schedule({ ...p, name: `${p.name} – Entwurf`, start: ts.start, tasks, terminstaende: [{ ...ts, tasks: ts.tasks.map((t) => ({ ...t })) }], nextId: Math.max(p.nextId, ...tasks.map((t) => t.id + 1)) });
 }
 
 export function restoreTerminstand(p: Project, id: number): Project {
@@ -428,9 +475,7 @@ export function formatSuccs(task: Task, tasks: Task[]): string {
   tasks.forEach((t, i) => {
     const l = t.preds.find((x) => x.pred === task.id);
     if (!l) return;
-    const type = l.type === 'FS' && !l.lag ? '' : LINK_DE[l.type];
-    const lag = l.lag ? `${l.lag > 0 ? '+' : '-'}${Math.abs(l.lag)}t` : '';
-    out.push(`${i + 1}${type}${lag}`);
+    out.push(`${i + 1}${linkText(l)}`);
   });
   return out.join(';');
 }
@@ -499,4 +544,56 @@ export function replaceText(p: Project, key: (typeof TEXT_FIELDS)[number][0], fi
   const names = new Set(p.gewerke.map((g) => g.name));
   const added = key === 'gewerk' ? [...new Set(tasks.map((t) => t.gewerk).filter((g): g is string => !!g && !names.has(g)))].map((name) => ({ name, color: '#4f7fd9' })) : [];
   return { project: withTasks(p, tasks, { gewerke: [...p.gewerke, ...added] }), count };
+}
+
+// ---------- templates and inserted projects ----------
+
+/** A plan as a fresh start: moved to begin on `start`, without progress, saved states and status date. */
+export function asTemplate(p: Project, start: number, name?: string): Project {
+  const delta = start - p.start;
+  const move = (d: number | undefined) => (d === undefined ? undefined : d + delta);
+  const tasks = p.tasks.map((t) => ({
+    ...t,
+    start: t.start + delta,
+    finish: t.finish + delta,
+    constraintDate: move(t.constraintDate),
+    deadline: move(t.deadline),
+    percent: 0,
+    actualStart: undefined,
+    actualFinish: undefined,
+    stoerungen: undefined,
+    created: today(),
+  }));
+  return schedule({ ...p, name: name ?? p.name, start, finish: move(p.finish), statusDate: undefined, tasks, terminstaende: [], print: undefined });
+}
+
+/**
+ * Inserts another plan as a summary with all its tasks before row `index` ("Teilprojekt einfügen").
+ * It is a copy: later changes to the other file do not arrive here. Tasks that hung on the
+ * other plan's start keep their dates through "Anfang nicht früher als".
+ */
+export function insertProject(p: Project, index: number, other: Project, name: string): { project: Project; ids: number[] } {
+  if (!other.tasks.length) return { project: p, ids: [] };
+  const headId = Math.max(0, ...other.tasks.map((t) => t.id)) + 1;
+  const head: Task = { ...blankTask(headId, 1, other.start), name };
+  const body = other.tasks.map((t) => {
+    const loose = !t.summary && !t.manual && t.actualStart === undefined && t.reason === 'projectStart';
+    return { ...t, level: t.level + 1, ...(loose ? { constraint: 'SNET' as const, constraintDate: t.start } : {}) };
+  });
+  const known = new Set(p.gewerke.map((g) => g.name));
+  const gewerke = [...p.gewerke, ...other.gewerke.filter((g) => !known.has(g.name))];
+  // own fields with the same name are the same field
+  const fields = [...(p.customFields ?? [])];
+  const fieldId = new Map<string, string>();
+  for (const f of other.customFields ?? []) {
+    const same = fields.find((x) => x.name === f.name && x.type === f.type);
+    if (same) fieldId.set(f.id, same.id);
+    else {
+      const id = fields.some((x) => x.id === f.id) ? `${f.id}_${headId}` : f.id;
+      fields.push({ ...f, id });
+      fieldId.set(f.id, id);
+    }
+  }
+  const mapped = [head, ...body].map((t) => (t.custom ? { ...t, custom: Object.fromEntries(Object.entries(t.custom).map(([k, v]) => [fieldId.get(k) ?? k, v])) } : t));
+  return pasteTasks({ ...p, gewerke, customFields: fields.length ? fields : undefined }, index, mapped);
 }

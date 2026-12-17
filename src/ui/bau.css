@@ -1,0 +1,24 @@
+/* Dialogs of the construction tools (BauDialogs.tsx) */
+.bau-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; margin-top: 10px; }
+.bau-note { margin: 10px 0 0; font-size: 11.5px; }
+.bau-picks td:first-child, .bau-picks th:first-child { width: 26px; }
+.bau-picks input[type='date'], .bau-steps input, .bau-fristen input, .bau-gewerke input:not([type='color']) { border: 1px solid var(--line-strong); border-radius: 6px; padding: 3px 6px; background: #fff; width: 100%; min-width: 0; }
+.bau-steps td:nth-child(2), .bau-fristen td:nth-child(3) { width: 70px; }
+.bau-steps input, .bau-fristen input { text-align: right; }
+.bau-gewerke input[type='color'] { width: 30px; height: 24px; padding: 0; border: 1px solid var(--line-strong); border-radius: 4px; background: none; }
+.bau-gewerke input.kg { width: 70px; }
+.bau-gewerke td, .bau-steps td, .bau-picks td { padding: 3px 6px; }
+.unit { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.bau-btns { white-space: nowrap; text-align: right; }
+.bau-btns button { padding: 2px 7px; margin-left: 3px; }
+.bau-add { margin-top: 8px; }
+.bau-check { display: flex; align-items: center; gap: 6px; }
+.bau-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 12px; margin-top: 10px; }
+.bau-pick { display: flex; flex-direction: column; gap: 4px; }
+.bau-pick button { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.bau-pick button span { color: var(--muted); font-size: 11.5px; }
+.bau-pick button.on { border-color: var(--accent); background: var(--accent-soft); }
+.bau-preview { margin-top: 10px; }
+.bau-preview td { padding: 3px 6px; }
+.bau-tree { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 1.5; }
+.bau-fristen { margin-top: 12px; }

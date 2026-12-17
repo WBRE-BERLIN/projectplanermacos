@@ -1,4 +1,5 @@
 import type { Cal } from '../core/calendar';
+import { taskCal } from '../core/calendar';
 import { fmt, isoWeek, MONTHS, MONTHS_SHORT, today, ymd, day } from '../core/dates';
 import { projectFinish, validSplits, workParts } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
@@ -294,7 +295,7 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
       if (crit) symbols.add('critical');
       const x1 = X(t.start);
       const x2 = X(t.finish + 1);
-      const parts = validSplits(t).length ? workParts(t, cal) : null;
+      const parts = validSplits(t).length ? workParts(t, taskCal(input.project, t)) : null;
       if (parts) {
         symbols.add('split');
         chart.push({ k: 'seg', x1, y1: top + barTop + barH / 2, x2, y2: top + barTop + barH / 2, stroke: color, lw: 0.25, dash: [0.5, 0.6] });

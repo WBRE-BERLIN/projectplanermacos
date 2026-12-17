@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { BUNDESLAENDER, getCal, holidays } from '../core/calendar';
-import { day, fmt, fromIso, toIso, ymd } from '../core/dates';
+import { day, fmt, fromIso, toIso, today, ymd } from '../core/dates';
 import { LIGHTS } from '../core/custom';
-import { addRecurring, addTerminstand, deleteTerminstand, restoreTerminstand, setLink } from '../core/ops';
-import { schedule } from '../core/scheduler';
-import type { ConstraintType, CustomValue, LinkType, Segment, Task } from '../core/types';
-import { CONSTRAINT_DE, LINK_DE, LPH_NAMES } from '../core/types';
-import { apply, set, useApp } from '../store';
+import { SEGMENT_VORLAGEN } from '../core/bau';
+import { addRecurring, addTerminstand, deleteTerminstand, draftFrom, restoreTerminstand, setLink, updateTerminstand } from '../core/ops';
+import { projectFinish, schedule } from '../core/scheduler';
+import type { ConstraintType, CustomValue, LinkType, Rolle, Segment, Stoerung, Task } from '../core/types';
+import { CONSTRAINT_DE, LINK_DE, LPH_NAMES, ROLLEN } from '../core/types';
+import { apply, getState, load, set, useApp } from '../store';
 
 export function Modal({ title, children, onClose, footer, wide }: { title: string; children: React.ReactNode; onClose: () => void; footer: React.ReactNode; wide?: boolean }) {
   return (
@@ -47,6 +48,7 @@ interface LinkRow {
   nr: string;
   type: LinkType;
   lag: number;
+  unit?: 'e' | '%';
 }
 
 /** Predecessors or successors as a small table: row number, name, type, lag. */
@@ -60,7 +62,7 @@ function LinkTable({ title, rows, onChange, names, own }: { title: string; rows:
           <span>Nr.</span>
           <span>Vorgangsname</span>
           <span>Art</span>
-          <span>Zeitabstand (Tage)</span>
+          <span>Zeitabstand</span>
           <span />
         </div>
       )}
@@ -78,7 +80,14 @@ function LinkTable({ title, rows, onChange, names, own }: { title: string; rows:
                 </option>
               ))}
             </select>
-            <input type="number" value={r.lag} onChange={(e) => up(i, { lag: Math.round(+e.target.value) || 0 })} />
+            <span className="lag">
+              <input type="number" aria-label="Zeitabstand" value={r.lag} onChange={(e) => up(i, { lag: Math.round(+e.target.value) || 0 })} />
+              <select aria-label="Einheit des Zeitabstands" value={r.unit ?? ''} onChange={(e) => up(i, { unit: (e.target.value || undefined) as LinkRow['unit'] })}>
+                <option value="">Arbeitstage</option>
+                <option value="e">fortlaufende Tage</option>
+                <option value="%">% der Dauer des Vorgängers</option>
+              </select>
+            </span>
             <button title="Verknüpfung entfernen" onClick={() => onChange(rows.filter((_, k) => k !== i))}>
               ×
             </button>
@@ -90,7 +99,7 @@ function LinkTable({ title, rows, onChange, names, own }: { title: string; rows:
   );
 }
 
-const TASK_TABS = ['Allgemein', 'Vorgänger und Nachfolger', 'Segmente', 'Weitere'] as const;
+const TASK_TABS = ['Allgemein', 'Vorgänger und Nachfolger', 'Segmente', 'Bau und Störungen', 'Weitere'] as const;
 
 /** "Informationen zum Vorgang" */
 export function TaskDialog({ id }: { id: number }) {
@@ -99,11 +108,11 @@ export function TaskDialog({ id }: { id: number }) {
   const original = p.tasks.find((t) => t.id === id);
   const rowOf = (taskId: number) => String(p.tasks.findIndex((x) => x.id === taskId) + 1);
   const [t, setT] = useState<Task | undefined>(original ? { ...original, segments: original.segments?.map((s) => ({ ...s })), custom: { ...(original.custom ?? {}) } } : undefined);
-  const [preds, setPreds] = useState<LinkRow[]>((original?.preds ?? []).map((l) => ({ nr: rowOf(l.pred), type: l.type, lag: l.lag })));
+  const [preds, setPreds] = useState<LinkRow[]>((original?.preds ?? []).map((l) => ({ nr: rowOf(l.pred), type: l.type, lag: l.lag, unit: l.unit })));
   const [succs, setSuccs] = useState<LinkRow[]>(
     p.tasks.flatMap((x) => {
       const l = x.preds.find((k) => k.pred === id);
-      return l ? [{ nr: rowOf(x.id), type: l.type, lag: l.lag }] : [];
+      return l ? [{ nr: rowOf(x.id), type: l.type, lag: l.lag, unit: l.unit }] : [];
     }),
   );
   const [attachments, setAttachments] = useState((original?.attachments ?? []).join('\n'));
@@ -116,6 +125,8 @@ export function TaskDialog({ id }: { id: number }) {
   const segTotal = segs.reduce((s, x) => s + x.duration, 0);
   const setSeg = (i: number, patch: Partial<Segment>) => up({ segments: segs.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
   const hasDate = t.constraint !== 'ASAP' && t.constraint !== 'ALAP';
+  const stoer = (t.stoerungen ?? []).filter((x) => x.text.trim() || x.days > 0);
+  const setStoer = (i: number, patch: Partial<Stoerung>) => up({ stoerungen: (t.stoerungen ?? []).map((x, k) => (k === i ? { ...x, ...patch } : x)) });
   const ownRow = +rowOf(id);
   const names = p.tasks.map((x) => x.name);
   const fields = p.customFields ?? [];
@@ -127,14 +138,14 @@ export function TaskDialog({ id }: { id: number }) {
   };
 
   /** Reads a link table; a string is the complaint. */
-  const read = (rows: LinkRow[], what: string): { id: number; type: LinkType; lag: number }[] | string => {
-    const out: { id: number; type: LinkType; lag: number }[] = [];
+  const read = (rows: LinkRow[], what: string): { id: number; type: LinkType; lag: number; unit?: 'e' | '%' }[] | string => {
+    const out: { id: number; type: LinkType; lag: number; unit?: 'e' | '%' }[] = [];
     for (const r of rows) {
       if (r.nr.trim() === '') continue;
       const target = p.tasks[+r.nr - 1];
       if (!target) return `${what}: Einen Vorgang Nr. ${r.nr} gibt es nicht.`;
       if (target.id === id) return `Ein Vorgang kann nicht sein eigener ${what} sein.`;
-      if (!out.some((x) => x.id === target.id)) out.push({ id: target.id, type: r.type, lag: r.lag });
+      if (!out.some((x) => x.id === target.id)) out.push({ id: target.id, type: r.type, lag: r.lag, unit: r.unit });
     }
     return out;
   };
@@ -161,6 +172,15 @@ export function TaskDialog({ id }: { id: number }) {
           start: t.start,
           percent: t.percent,
           actualStart: t.percent > 0 ? (t.actualStart ?? original.start) : undefined,
+          actualFinish: t.percent >= 100 ? (t.actualFinish ?? original.finish) : undefined,
+          elapsed: t.elapsed || undefined,
+          estimated: t.estimated || undefined,
+          calendar: t.calendar || undefined,
+          vertrag: t.vertrag,
+          rolle: t.rolle,
+          beteiligter: t.beteiligter?.trim() || undefined,
+          cost: t.cost,
+          stoerungen: stoer.length ? stoer : undefined,
           constraint: t.constraint,
           constraintDate: hasDate ? t.constraintDate : undefined,
           deadline: t.deadline,
@@ -175,7 +195,7 @@ export function TaskDialog({ id }: { id: number }) {
           attachments: files.length ? files : undefined,
           priority: t.priority === undefined || t.priority === 500 ? undefined : t.priority,
           custom: t.custom && Object.keys(t.custom).length ? t.custom : undefined,
-          preds: before.map((l) => ({ pred: l.id, type: l.type, lag: l.lag })),
+          preds: before.map((l) => ({ pred: l.id, type: l.type, lag: l.lag, ...(l.unit ? { unit: l.unit } : {}) })),
         };
         // successors live on the other tasks as their predecessors
         const tasks = proj.tasks.map((x) => {
@@ -184,7 +204,7 @@ export function TaskDialog({ id }: { id: number }) {
           const has = x.preds.some((l) => l.pred === id);
           if (!want && !has) return x;
           const rest = x.preds.filter((l) => l.pred !== id);
-          return { ...x, preds: want ? [...rest, { pred: id, type: want.type, lag: want.lag }] : rest };
+          return { ...x, preds: want ? [...rest, { pred: id, type: want.type, lag: want.lag, ...(want.unit ? { unit: want.unit } : {}) }] : rest };
         });
         const gewerke = t.gewerk && !proj.gewerke.some((g) => g.name === t.gewerk) ? [...proj.gewerke, { name: t.gewerk, color: '#4f7fd9' }] : proj.gewerke;
         return schedule({ ...proj, tasks, gewerke });
@@ -214,6 +234,7 @@ export function TaskDialog({ id }: { id: number }) {
             {name}
             {name === 'Vorgänger und Nachfolger' && preds.length + succs.length > 0 ? ` (${preds.length + succs.length})` : ''}
             {name === 'Segmente' && segs.length > 0 ? ` (${segs.length})` : ''}
+            {name === 'Bau und Störungen' && stoer.length > 0 ? ` (${stoer.length})` : ''}
           </button>
         ))}
       </div>
@@ -222,7 +243,7 @@ export function TaskDialog({ id }: { id: number }) {
           <Field label="Name" span={4}>
             <input autoFocus value={t.name} onChange={(e) => up({ name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && ok()} />
           </Field>
-          <Field label="Dauer (Arbeitstage)">
+          <Field label={t.elapsed ? 'Dauer (Kalendertage)' : 'Dauer (Arbeitstage)'}>
             <input type="number" min={0} disabled={original.summary || segs.length > 0} value={segs.length ? segTotal : t.duration} onChange={(e) => up({ duration: Math.max(0, Math.round(+e.target.value) || 0) })} />
           </Field>
           <Field label="% abgeschlossen">
@@ -254,10 +275,35 @@ export function TaskDialog({ id }: { id: number }) {
             <DateInput value={t.deadline} onChange={(v) => up({ deadline: v })} />
           </Field>
 
+          {!original.summary && (
+            <>
+              <label className="check" style={{ gridColumn: 'span 2' }} title="Die Dauer zählt Kalendertage, auch Wochenenden und Feiertage – z. B. Trocknungs- und Aushärtezeiten">
+                <input type="checkbox" checked={!!t.elapsed} onChange={(e) => up({ elapsed: e.target.checked })} /> Fortlaufende Dauer (Kalendertage)
+              </label>
+              <label className="check" title="Die Dauer ist eine Schätzung und wird mit Fragezeichen gezeigt">
+                <input type="checkbox" checked={!!t.estimated} onChange={(e) => up({ estimated: e.target.checked })} /> Geschätzt
+              </label>
+              <Field label="Vorgangskalender">
+                <select value={t.calendar ?? ''} disabled={!!t.elapsed || !p.calendars?.length} onChange={(e) => up({ calendar: e.target.value || undefined })}>
+                  <option value="">Projektkalender</option>
+                  {(p.calendars ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </>
+          )}
           {!original.summary && t.percent > 0 && (
-            <Field label="Tatsächlicher Anfang" span={4}>
-              <DateInput value={t.actualStart ?? original.start} onChange={(v) => up({ actualStart: v })} />
-            </Field>
+            <>
+              <Field label="Tatsächlicher Anfang" span={2}>
+                <DateInput value={t.actualStart ?? original.start} onChange={(v) => up({ actualStart: v })} />
+              </Field>
+              <Field label="Tatsächliches Ende" span={2}>
+                <DateInput value={t.percent >= 100 ? (t.actualFinish ?? original.finish) : undefined} disabled={t.percent < 100} onChange={(v) => up({ actualFinish: v })} />
+              </Field>
+            </>
           )}
           <Field label="Ressourcennamen" span={2}>
             <input value={t.resources} onChange={(e) => up({ resources: e.target.value })} />
@@ -281,7 +327,12 @@ export function TaskDialog({ id }: { id: number }) {
             </datalist>
           </Field>
           <Field label="Bereich / Bauabschnitt" span={2}>
-            <input value={t.bereich ?? ''} onChange={(e) => up({ bereich: e.target.value })} />
+            <input list="bereiche-dlg" value={t.bereich ?? ''} onChange={(e) => up({ bereich: e.target.value })} />
+            <datalist id="bereiche-dlg">
+              {(p.bereiche ?? []).map((b) => (
+                <option key={b} value={b} />
+              ))}
+            </datalist>
           </Field>
           <Field label="Notizen" span={4}>
             <textarea rows={3} value={t.notes} onChange={(e) => up({ notes: e.target.value })} />
@@ -326,8 +377,80 @@ export function TaskDialog({ id }: { id: number }) {
             >
               + Segment
             </button>
+            <select
+              aria-label="Segment-Vorlage"
+              value=""
+              style={{ marginLeft: 8 }}
+              onChange={(e) => {
+                const v = SEGMENT_VORLAGEN.find((x) => x.name === e.target.value);
+                if (v) up({ segments: v.segments.map((x, i) => ({ id: i + 1, ...x })) });
+              }}
+            >
+              <option value="">Aus Vorlage …</option>
+              {SEGMENT_VORLAGEN.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {v.name} ({v.segments.reduce((a, x) => a + x.duration, 0)} Tage)
+                </option>
+              ))}
+            </select>
           </div>
         ))}
+      {tab === 'Bau und Störungen' && (
+        <>
+          <div className="form">
+            <Field label="Vertragstermin" span={2}>
+              <select value={t.vertrag ?? ''} onChange={(e) => up({ vertrag: (e.target.value || undefined) as Task['vertrag'] })}>
+                <option value="">Kein Vertragstermin</option>
+                <option value="termin">Vertragstermin</option>
+                <option value="strafe">Vertragstermin mit Vertragsstrafe</option>
+              </select>
+            </Field>
+            <Field label="Kosten (Euro)" span={2}>
+              <input type="number" min={0} step="any" disabled={original.summary} value={t.cost ?? ''} onChange={(e) => up({ cost: e.target.value === '' ? undefined : Math.max(0, +e.target.value) })} />
+            </Field>
+            <Field label="Wer ist am Zug?" span={2}>
+              <select value={t.rolle ?? ''} onChange={(e) => up({ rolle: (e.target.value || undefined) as Rolle | undefined })}>
+                <option value="">–</option>
+                {ROLLEN.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Beteiligter (Name, Büro, Firma)" span={2}>
+              <input value={t.beteiligter ?? ''} onChange={(e) => up({ beteiligter: e.target.value })} />
+            </Field>
+          </div>
+          {original.summary ? null : (
+            <div className="segments">
+              <div className="seg-head">
+                <b>Störungen und Behinderungen</b>
+                <span>Jede Störung verlängert den Vorgang um ihre Arbeitstage. Die Auswirkung auf das Projektende zeigt der Bericht „Störungen“.</span>
+              </div>
+              {(t.stoerungen ?? []).map((x, i) => (
+                <div className="stoer-row" key={x.id}>
+                  <DateInput value={x.date} onChange={(v) => v !== undefined && setStoer(i, { date: v })} />
+                  <input placeholder="Was ist passiert?" value={x.text} onChange={(e) => setStoer(i, { text: e.target.value })} />
+                  <input placeholder="Verursacher" list="ursachen-dlg" value={x.cause ?? ''} onChange={(e) => setStoer(i, { cause: e.target.value || undefined })} />
+                  <input placeholder="Schreiben / Az." value={x.ref ?? ''} onChange={(e) => setStoer(i, { ref: e.target.value || undefined })} />
+                  <input type="number" min={0} aria-label="Arbeitstage" value={x.days} onChange={(e) => setStoer(i, { days: Math.max(0, Math.round(+e.target.value) || 0) })} />
+                  <span>Tage</span>
+                  <button title="Störung entfernen" onClick={() => up({ stoerungen: (t.stoerungen ?? []).filter((_, k) => k !== i) })}>
+                    ×
+                  </button>
+                </div>
+              ))}
+              <datalist id="ursachen-dlg">
+                {['Bauherr', 'Planer', 'Vorunternehmer', 'Witterung', 'Behörde', 'Eigene Firma', 'Höhere Gewalt'].map((u) => (
+                  <option key={u} value={u} />
+                ))}
+              </datalist>
+              <button onClick={() => up({ stoerungen: [...(t.stoerungen ?? []), { id: (t.stoerungen ?? []).reduce((m, x) => Math.max(m, x.id), 0) + 1, date: today(), text: '', days: 1 }] })}>+ Störung</button>
+            </div>
+          )}
+        </>
+      )}
       {tab === 'Weitere' && (
         <div className="form">
           <Field label="Hyperlink (Webadresse oder Dateipfad)" span={3}>
@@ -391,6 +514,12 @@ export function ProjectDialog() {
   const [start, setStart] = useState(p.start);
   const [land, setLand] = useState(p.calendar.bundesland);
   const [saturday, setSaturday] = useState(p.calendar.workWeek[6]);
+  const [fromFinish, setFromFinish] = useState(!!p.fromFinish);
+  const [finish, setFinish] = useState(p.finish ?? projectFinish(p));
+  const [statusDate, setStatusDate] = useState(p.statusDate);
+  const [criticalSlack, setCriticalSlack] = useState(p.criticalSlack ?? 0);
+  const [multiCritical, setMultiCritical] = useState(!!p.multiCritical);
+  const [calcOff, setCalcOff] = useState(!!p.calcOff);
   const close = () => set({ dialog: null });
   const year = ymd(start).y;
   const list = holidays(year, land);
@@ -399,7 +528,18 @@ export function ProjectDialog() {
       (proj) => {
         const workWeek = [...proj.calendar.workWeek];
         workWeek[6] = saturday;
-        return schedule({ ...proj, name: name.trim() || proj.name, start, calendar: { ...proj.calendar, bundesland: land, workWeek } });
+        return schedule({
+          ...proj,
+          name: name.trim() || proj.name,
+          start,
+          calendar: { ...proj.calendar, bundesland: land, workWeek },
+          fromFinish: fromFinish || undefined,
+          finish: fromFinish ? finish : undefined,
+          statusDate,
+          criticalSlack: criticalSlack || undefined,
+          multiCritical: multiCritical || undefined,
+          calcOff: calcOff || undefined,
+        });
       },
       { dialog: null },
     );
@@ -420,9 +560,33 @@ export function ProjectDialog() {
         <Field label="Projektname" span={2}>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Anfangstermin">
-          <DateInput value={start} onChange={(v) => v !== undefined && setStart(v)} />
+        <Field label="Berechnung vom">
+          <select value={fromFinish ? 'f' : 's'} onChange={(e) => setFromFinish(e.target.value === 'f')}>
+            <option value="s">Projektanfang (vorwärts)</option>
+            <option value="f">Projektende (rückwärts, alles so spät wie möglich)</option>
+          </select>
         </Field>
+        {fromFinish ? (
+          <Field label="Endtermin">
+            <DateInput value={finish} onChange={(v) => v !== undefined && setFinish(v)} />
+          </Field>
+        ) : (
+          <Field label="Anfangstermin">
+            <DateInput value={start} onChange={(v) => v !== undefined && setStart(v)} />
+          </Field>
+        )}
+        <Field label="Statusdatum (Stand des Fortschritts)">
+          <DateInput value={statusDate} onChange={setStatusDate} />
+        </Field>
+        <Field label="Kritisch ab Gesamtpuffer ≤ (Arbeitstage)">
+          <input type="number" min={0} value={criticalSlack} onChange={(e) => setCriticalSlack(Math.max(0, Math.round(+e.target.value) || 0))} />
+        </Field>
+        <label className="check" title="Jede Kette von Vorgängen bekommt ihren eigenen kritischen Weg, auch wenn sie vor dem Projektende aufhört">
+          <input type="checkbox" checked={multiCritical} onChange={(e) => setMultiCritical(e.target.checked)} /> Mehrere kritische Wege berechnen
+        </label>
+        <label className="check" title="Vorgänge bleiben, wo sie sind, bis „Jetzt berechnen“ (F9) gewählt wird">
+          <input type="checkbox" checked={calcOff} onChange={(e) => setCalcOff(e.target.checked)} /> Automatische Berechnung aus
+        </label>
         <Field label="Feiertage nach Bundesland">
           <select value={land} onChange={(e) => setLand(e.target.value)}>
             <option value="">Keine Feiertage</option>
@@ -435,6 +599,9 @@ export function ProjectDialog() {
         </Field>
         <label className="check" style={{ gridColumn: 'span 2' }}>
           <input type="checkbox" checked={saturday} onChange={(e) => setSaturday(e.target.checked)} /> Samstag ist Arbeitstag
+          <button type="button" style={{ marginLeft: 16 }} onClick={() => set({ dialog: { type: 'calendar' } })}>
+            Arbeitszeit ändern …
+          </button>
         </label>
         {land && (
           <div className="holiday-list" style={{ gridColumn: 'span 2' }}>
@@ -458,19 +625,44 @@ export function StaendeDialog() {
   const app = useApp();
   const p = app.project;
   const [name, setName] = useState('');
+  const [anlass, setAnlass] = useState('');
+  const [comment, setComment] = useState('');
   const close = () => set({ dialog: null });
   const add = () => {
-    apply((proj) => addTerminstand(proj, name));
+    apply((proj) => addTerminstand(proj, name, { anlass: anlass.trim(), comment: comment.trim() }));
     setName('');
+    setAnlass('');
+    setComment('');
+  };
+  const draft = (id: number) => {
+    if (getState().dirty && !window.confirm('Der Entwurf öffnet sich als eigener Plan. Ungespeicherte Änderungen am aktuellen Plan verwerfen?')) return;
+    const d = draftFrom(p, id);
+    if (d) load(d, `${app.fileName} – Entwurf`);
   };
   return (
-    <Modal title="Terminstände" onClose={close} footer={<button className="primary" onClick={close}>Schließen</button>}>
+    <Modal
+      title="Terminstände"
+      wide
+      onClose={close}
+      footer={
+        <>
+          <button style={{ marginRight: 'auto' }} disabled={!p.terminstaende.length} onClick={() => set({ dialog: { type: 'tool', name: 'changes' } })}>
+            Änderungsbericht …
+          </button>
+          <button className="primary" onClick={close}>
+            Schließen
+          </button>
+        </>
+      }
+    >
       <p className="hint">
-        Ein Terminstand hält den Plan fest, wie er jetzt ist. Später lässt er sich als graue Balken unter den aktuellen Terminen einblenden oder vollständig
-        wiederherstellen.
+        Ein Terminstand hält den Plan fest, wie er jetzt ist. Später lässt er sich als graue Balken unter den aktuellen Terminen einblenden, mit jedem anderen
+        Stand vergleichen, als Entwurf weiterbearbeiten oder vollständig wiederherstellen.
       </p>
-      <div className="add-row">
+      <div className="add-row stand-add">
         <input placeholder={`Name, z. B. „Stand Bauherrenfreigabe ${fmt(p.start).slice(3)}“`} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <input placeholder="Anlass, z. B. Monatsbericht 03" value={anlass} onChange={(e) => setAnlass(e.target.value)} />
+        <input placeholder="Kommentar" value={comment} onChange={(e) => setComment(e.target.value)} />
         <button className="primary" onClick={add}>
           Aktuellen Stand speichern
         </button>
@@ -484,6 +676,9 @@ export function StaendeDialog() {
               <th>Name</th>
               <th>Gespeichert</th>
               <th>Ende</th>
+              <th>Anlass und Kommentar</th>
+              <th>Freigegeben durch</th>
+              <th>am</th>
               <th />
             </tr>
           </thead>
@@ -493,8 +688,20 @@ export function StaendeDialog() {
                 <td>{ts.name}</td>
                 <td>{new Date(ts.created).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</td>
                 <td>{fmt(ts.tasks.reduce((m, t) => Math.max(m, t.finish), ts.start))}</td>
+                <td>
+                  <input className="inline-input" aria-label="Anlass und Kommentar" value={[ts.anlass, ts.comment].filter(Boolean).join(' – ')} onChange={(e) => apply((proj) => updateTerminstand(proj, ts.id, { anlass: undefined, comment: e.target.value || undefined }))} />
+                </td>
+                <td>
+                  <input className="inline-input" aria-label="Freigegeben durch" placeholder="z. B. Bauherr" value={ts.freigabeDurch ?? ''} onChange={(e) => apply((proj) => updateTerminstand(proj, ts.id, { freigabeDurch: e.target.value || undefined, freigabeAm: e.target.value ? (ts.freigabeAm ?? today()) : undefined }))} />
+                </td>
+                <td>
+                  <DateInput value={ts.freigabeAm} disabled={!ts.freigabeDurch} onChange={(v) => apply((proj) => updateTerminstand(proj, ts.id, { freigabeAm: v }))} />
+                </td>
                 <td className="actions">
                   <button onClick={() => set({ compareId: app.compareId === ts.id ? undefined : ts.id })}>{app.compareId === ts.id ? 'Vergleich aus' : 'Vergleichen'}</button>
+                  <button onClick={() => draft(ts.id)} title="Öffnet diesen Stand als eigenen Plan. Der Hauptplan bleibt, wie er ist.">
+                    Als Entwurf öffnen
+                  </button>
                   <button onClick={() => apply((proj) => restoreTerminstand(proj, ts.id), { dialog: null, selection: [] })} title="Der aktuelle Plan wird ersetzt; mit Rückgängig kommt er zurück.">
                     Wiederherstellen
                   </button>

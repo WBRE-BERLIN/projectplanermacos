@@ -75,6 +75,12 @@ export const FILTERS: [string, string][] = [
   ['done', 'Abgeschlossen'],
   ['late', 'Verspätet'],
   ['soon', 'Beginn in den nächsten 4 Wochen'],
+  ['weeks:3', 'Vorschau: nächste 3 Wochen'],
+  ['weeks:6', 'Vorschau: nächste 6 Wochen'],
+  ['weeks:12', 'Vorschau: nächste 12 Wochen'],
+  ['vertrag', 'Vertragstermine'],
+  ['stoerung', 'Mit Störungen'],
+  ['warn', 'Mit Warnung der Berechnung'],
   ['unlinked', 'Ohne Verknüpfung'],
   ['constrained', 'Mit Einschränkung oder Stichtag'],
 ];
@@ -94,7 +100,12 @@ export function matches(t: Task, filter: string, p: Project, hasSucc: Set<number
   const now = today();
   if (filter.startsWith('gewerk:')) return (t.gewerk ?? '') === filter.slice(7);
   if (filter.startsWith('lph:')) return String(t.lph ?? '') === filter.slice(4);
+  // what is being worked on, or should be, within the coming weeks
+  if (filter.startsWith('weeks:')) return !t.summary && t.percent < 100 && t.start <= (p.statusDate ?? now) + 7 * +filter.slice(6) && (t.finish >= (p.statusDate ?? now) || t.percent < 100);
   switch (filter) {
+    case 'vertrag': return !!t.vertrag;
+    case 'stoerung': return !!t.stoerungen?.length;
+    case 'warn': return !!t.warn;
     case 'critical': return !!t.critical;
     case 'milestones': return !t.summary && t.duration === 0;
     case 'summary': return !!t.summary;

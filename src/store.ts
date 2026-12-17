@@ -19,6 +19,11 @@ export type Dialog =
   | { type: 'customFields' }
   | { type: 'filter' }
   | { type: 'print' }
+  | { type: 'calendar' }
+  | { type: 'inspector'; id: number }
+  | { type: 'templates' }
+  /** the tools of the "Bau" and "Berichte" tabs; `other` is a second file to compare with */
+  | { type: 'tool'; name: string; other?: { name: string; tasks: Task[] } }
   /** asks for one line of text; `ok` returns a message when the text is not acceptable */
   | { type: 'prompt'; title: string; label: string; value: string; ok: (text: string) => string | void }
   | null;
@@ -89,6 +94,13 @@ export interface AppState {
   colFilters: Record<string, string>;
   customFilters: CustomFilter[];
   tables: SavedTable[];
+  /** "Vorgangspfad": colour predecessors and successors of the selected task. */
+  path: boolean;
+  /** Zigzag line through the progress of every task at the status date. */
+  progressLine: boolean;
+  /** Lane view: draw the links, and the lanes that are switched off. */
+  laneLinks: boolean;
+  hiddenLanes: string[];
   /** Asks the chart to bring a date into view. */
   scrollDate: { day: number; n: number } | null;
   menu: { x: number; y: number; items: MenuItem[] } | null;
@@ -188,6 +200,10 @@ function initial(): AppState {
     colFilters: {},
     customFilters: saved<CustomFilter>(FILTERS_KEY),
     tables: saved<SavedTable>(TABLES_KEY),
+    path: false,
+    progressLine: false,
+    laneLinks: false,
+    hiddenLanes: [],
     scrollDate: null,
     menu: null,
     clipboard: null,

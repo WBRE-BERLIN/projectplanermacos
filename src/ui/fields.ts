@@ -1,9 +1,9 @@
 import { customField, customText, parseCustom, setCustom } from '../core/custom';
-import { fmt, fmtDuration, fmtLong, parseDate, parseDuration } from '../core/dates';
-import { formatPreds, formatSuccs, parsePreds, setDuration, setFinish, setPercent, setStart, updateTask } from '../core/ops';
-import { pauseDays } from '../core/scheduler';
+import { fmt, fmtDuration, fmtLong, parseDate, parseDuration, parseDurationEx } from '../core/dates';
+import { formatPreds, formatSuccs, parsePreds, setActual, setDuration, setFinish, setPercent, setStart, updateTask } from '../core/ops';
+import { pauseDays, stoerDays } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
-import { CONSTRAINT_DE } from '../core/types';
+import { CONSTRAINT_DE, ROLLEN } from '../core/types';
 import { DEFAULT_COLUMNS, type ColState } from '../store';
 
 export interface Field {
@@ -46,7 +46,29 @@ export const FIELDS: Record<string, Field> = {
   baseStart: { title: 'Anfang (Terminstand)', width: 140, hint: 'Anfang im gewählten Terminstand' },
   baseFinish: { title: 'Ende (Terminstand)', width: 130, hint: 'Ende im gewählten Terminstand' },
   variance: { title: 'Abw. Ende', width: 80, align: 'right', hint: 'Abweichung des Endes zum gewählten Terminstand in Arbeitstagen' },
+  varianceStart: { title: 'Abw. Anfang', width: 86, align: 'right', hint: 'Abweichung des Anfangs zum gewählten Terminstand in Arbeitstagen' },
+  startSlack: { title: 'Anfangspuffer', width: 100, align: 'right', hint: 'Arbeitstage zwischen frühestem und spätestem Anfang' },
+  finishSlack: { title: 'Endpuffer', width: 90, align: 'right', hint: 'Arbeitstage zwischen frühestem und spätestem Ende' },
+  drivers: { title: 'Steuernde Vorgänger', width: 130, hint: 'Vorgänger, die den Anfang bestimmen' },
+  warn: { title: 'Warnung', width: 260, hint: 'Hinweis der Terminberechnung, z. B. bei manuell geplanten Vorgängen' },
+  calendar: { title: 'Vorgangskalender', width: 130, editable: true, hint: 'Name eines Kalenders des Plans; leer = Projektkalender' },
+  actualStart: { title: 'Akt. Anfang', width: 98, editable: true, hint: 'Tatsächlicher Anfang' },
+  actualFinish: { title: 'Akt. Ende', width: 98, editable: true, hint: 'Tatsächliches Ende; schließt den Vorgang ab' },
+  actualDuration: { title: 'Akt. Dauer', width: 86, align: 'right', hint: 'Bereits geleistete Arbeitstage' },
+  remaining: { title: 'Verbl. Dauer', width: 90, align: 'right', editable: true, hint: 'Verbleibende Arbeitstage' },
+  stoerung: { title: 'Störungen', width: 86, align: 'right', hint: 'Arbeitstage, um die Störungen und Behinderungen den Vorgang verlängern' },
+  vertrag: { title: 'Vertragstermin', width: 116, editable: true, hint: 'leer, „Vertragstermin“ oder „Vertragsstrafe“' },
+  rolle: { title: 'Rolle', width: 90, editable: true, hint: 'Bauherr, Planer, Firma oder Behörde' },
+  beteiligter: { title: 'Beteiligter', width: 140, editable: true },
+  cost: { title: 'Kosten', width: 100, align: 'right', editable: true, hint: 'Betrag in Euro für Zahlungsplan und Mittelabfluss' },
+  kg: { title: 'Kostengruppe', width: 100, hint: 'Kostengruppe nach DIN 276 des Gewerks' },
+  firma: { title: 'Firma', width: 140, hint: 'Firma des Gewerks' },
 };
+
+export const VERTRAG_DE = { termin: 'Vertragstermin', strafe: 'Vertragsstrafe' } as const;
+export const euro = (n: number | undefined) => (n === undefined ? '' : `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })} €`);
+/** Working days already done, from the progress. */
+export const actualDuration = (t: Task) => Math.round((t.duration * t.percent) / 100);
 
 const cols = (...keys: string[]): ColState[] => keys.map((key) => ({ key, width: FIELDS[key].width }));
 
@@ -55,7 +77,10 @@ export const TABLES: [string, ColState[]][] = [
   ['Eingabe', DEFAULT_COLUMNS],
   ['Bau', cols('info', 'name', 'lph', 'gewerk', 'bereich', 'duration', 'start', 'finish', 'preds')],
   ['Berechnete Termine', cols('name', 'start', 'finish', 'lateStart', 'lateFinish', 'freeSlack', 'slack')],
-  ['Überwachung', cols('info', 'name', 'percent', 'start', 'finish', 'baseStart', 'baseFinish', 'variance')],
+  ['Überwachung', cols('info', 'name', 'percent', 'start', 'finish', 'baseStart', 'baseFinish', 'varianceStart', 'variance')],
+  ['Fortschritt', cols('info', 'name', 'percent', 'actualStart', 'actualFinish', 'actualDuration', 'remaining', 'duration', 'stoerung')],
+  ['Vertrag und Beteiligte', cols('info', 'name', 'vertrag', 'rolle', 'beteiligter', 'gewerk', 'firma', 'start', 'finish', 'deadline')],
+  ['Kosten', cols('name', 'gewerk', 'kg', 'firma', 'cost', 'start', 'finish')],
   ['Einschränkungen', cols('name', 'duration', 'constraint', 'constraintDate', 'deadline', 'start', 'finish')],
 ];
 
@@ -64,7 +89,23 @@ export const days = (n: number | undefined) => (n === undefined ? '' : `${n} t`)
 export function display(t: Task, key: string, p: Project): string {
   switch (key) {
     case 'name': return t.name;
-    case 'duration': return fmtDuration(t.duration);
+    case 'duration': return fmtDuration(t.duration, !t.summary && !!t.elapsed, !t.summary && !!t.estimated);
+    case 'startSlack': return days(t.startSlack);
+    case 'finishSlack': return days(t.finishSlack);
+    case 'drivers': return (t.drivers ?? []).map((id) => p.tasks.findIndex((x) => x.id === id) + 1).filter(Boolean).join(';');
+    case 'warn': return t.warn ?? '';
+    case 'calendar': return t.summary ? '' : (p.calendars?.find((c) => c.id === t.calendar)?.name ?? '');
+    case 'actualStart': return t.summary ? '' : fmt(t.actualStart);
+    case 'actualFinish': return t.summary ? '' : fmt(t.actualFinish);
+    case 'actualDuration': return t.summary ? '' : days(actualDuration(t));
+    case 'remaining': return t.summary ? '' : days(t.duration - actualDuration(t));
+    case 'stoerung': return stoerDays(t) ? days(stoerDays(t)) : '';
+    case 'vertrag': return t.vertrag ? VERTRAG_DE[t.vertrag] : '';
+    case 'rolle': return t.rolle ?? '';
+    case 'beteiligter': return t.beteiligter ?? '';
+    case 'cost': return euro(t.cost);
+    case 'kg': return p.gewerke.find((g) => g.name === t.gewerk)?.kg ?? '';
+    case 'firma': return p.gewerke.find((g) => g.name === t.gewerk)?.firma ?? '';
     case 'start': return fmt(t.start);
     case 'finish': return fmt(t.finish);
     case 'preds': return formatPreds(t, p.tasks);
@@ -99,7 +140,11 @@ export function editText(t: Task, key: string, p: Project): string {
   if (key === 'start') return fmtLong(t.start);
   if (key === 'finish') return fmtLong(t.finish);
   if (key === 'deadline') return t.deadline === undefined ? '' : fmtLong(t.deadline);
-  if (key === 'duration') return `${t.duration}t`;
+  if (key === 'duration') return `${t.duration}${t.elapsed ? 'ft' : 't'}${t.estimated ? '?' : ''}`;
+  if (key === 'actualStart') return t.actualStart === undefined ? '' : fmtLong(t.actualStart);
+  if (key === 'actualFinish') return t.actualFinish === undefined ? '' : fmtLong(t.actualFinish);
+  if (key === 'remaining') return `${t.duration - actualDuration(t)}t`;
+  if (key === 'cost') return t.cost === undefined ? '' : String(t.cost).replace('.', ',');
   if (key === 'percent') return String(t.percent);
   const f = customField(p, key);
   if (f) return customText(f, t.custom?.[f.id], true);
@@ -116,8 +161,49 @@ export function commitCell(p: Project, id: number, key: string, raw: string): Pr
       return updateTask(p, id, { name: text });
     case 'duration': {
       if (t.summary) return 'Die Dauer eines Sammelvorgangs ergibt sich aus seinen Teilvorgängen.';
+      const d = parseDurationEx(text);
+      if (!d) return 'Dauer nicht lesbar. Beispiele: 5t, 2w, 1mo, 3ft (fortlaufend), 5t? (geschätzt), 0 für einen Meilenstein.';
+      const next = setDuration(p, id, d.days);
+      return !!t.elapsed === d.elapsed && !!t.estimated === d.estimated ? next : updateTask(next, id, { elapsed: d.elapsed || undefined, estimated: d.estimated || undefined });
+    }
+    case 'actualStart':
+    case 'actualFinish': {
+      if (t.summary) return 'Die Termine eines Sammelvorgangs ergeben sich aus seinen Teilvorgängen.';
+      if (text === '') return setActual(p, id, { [key]: null });
+      const d = parseDate(text);
+      return d === undefined ? 'Datum nicht lesbar. Beispiel: 14.12.2026' : setActual(p, id, { [key]: d });
+    }
+    case 'remaining': {
+      if (t.summary) return 'Die Dauer eines Sammelvorgangs ergibt sich aus seinen Teilvorgängen.';
       const d = parseDuration(text);
-      return d === undefined ? 'Dauer nicht lesbar. Beispiele: 5t, 2w, 1mo, 0 für einen Meilenstein.' : setDuration(p, id, d);
+      if (d === undefined) return 'Dauer nicht lesbar. Beispiel: 5t';
+      // the days already done stay; the rest is what was typed
+      const done = actualDuration(t);
+      const total = done + d;
+      const next = setDuration(p, id, total);
+      return setPercent(next, [id], total ? Math.round((done / total) * 100) : 100);
+    }
+    case 'calendar': {
+      if (text === '') return updateTask(p, id, { calendar: undefined });
+      const c = p.calendars?.find((x) => x.name.toLowerCase() === text.toLowerCase());
+      return c ? updateTask(p, id, { calendar: c.id }) : `Einen Kalender „${text}“ gibt es nicht. Vorhanden: ${(p.calendars ?? []).map((x) => x.name).join(', ') || 'nur der Projektkalender'}.`;
+    }
+    case 'vertrag': {
+      const v = text.toLowerCase();
+      if (v === '' || v === 'nein') return updateTask(p, id, { vertrag: undefined });
+      return updateTask(p, id, { vertrag: v.includes('straf') || v.includes('pön') ? 'strafe' : 'termin' });
+    }
+    case 'rolle': {
+      if (text === '') return updateTask(p, id, { rolle: undefined });
+      const r = ROLLEN.find((x) => x.toLowerCase().startsWith(text.toLowerCase()));
+      return r ? updateTask(p, id, { rolle: r }) : `Rolle: ${ROLLEN.join(', ')}.`;
+    }
+    case 'beteiligter':
+      return updateTask(p, id, { beteiligter: text || undefined });
+    case 'cost': {
+      if (text === '') return updateTask(p, id, { cost: undefined });
+      const n = parseFloat(text.replace(/[€\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+      return Number.isFinite(n) && n >= 0 ? updateTask(p, id, { cost: n }) : 'Betrag nicht lesbar. Beispiel: 125000 oder 125.000,50';
     }
     case 'start':
     case 'finish': {
@@ -188,8 +274,8 @@ export function fieldDef(key: string, p: Project): Field | undefined {
   };
 }
 
-const DATE_KEYS = new Set(['start', 'finish', 'deadline', 'lateStart', 'lateFinish', 'created', 'constraintDate']);
-const NUM_KEYS = new Set(['duration', 'percent', 'slack', 'freeSlack', 'lph', 'level', 'priority', 'pause']);
+const DATE_KEYS = new Set(['start', 'finish', 'deadline', 'lateStart', 'lateFinish', 'created', 'constraintDate', 'actualStart', 'actualFinish']);
+const NUM_KEYS = new Set(['duration', 'percent', 'slack', 'freeSlack', 'startSlack', 'finishSlack', 'lph', 'level', 'priority', 'pause', 'cost', 'remaining', 'actualDuration', 'stoerung']);
 
 /** How a column compares: as a date, a number, or text. */
 export function kindOf(key: string, p: Project): 'date' | 'number' | 'text' {
@@ -203,6 +289,9 @@ export function kindOf(key: string, p: Project): 'date' | 'number' | 'text' {
 export function numeric(t: Task, key: string, p: Project): number | undefined {
   switch (key) {
     case 'pause': return pauseDays(t);
+    case 'stoerung': return stoerDays(t);
+    case 'actualDuration': return actualDuration(t);
+    case 'remaining': return t.duration - actualDuration(t);
     case 'priority': return t.priority ?? 500;
     case 'constraintDate': return t.constraint === 'ASAP' || t.constraint === 'ALAP' ? undefined : t.constraintDate;
   }
@@ -218,7 +307,7 @@ export function numeric(t: Task, key: string, p: Project): number | undefined {
 /** Reads text typed for a comparison with a date or number column. */
 export function parseNumeric(key: string, p: Project, text: string): number | undefined {
   if (kindOf(key, p) === 'date') return parseDate(text);
-  if (key === 'duration' || key === 'slack' || key === 'freeSlack' || key === 'pause') return parseDuration(text);
+  if (['duration', 'slack', 'freeSlack', 'startSlack', 'finishSlack', 'pause', 'remaining', 'actualDuration', 'stoerung'].includes(key)) return parseDuration(text);
   const n = parseFloat(text.replace('%', '').replace(',', '.'));
   return Number.isFinite(n) ? n : undefined;
 }

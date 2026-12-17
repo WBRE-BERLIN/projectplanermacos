@@ -271,7 +271,7 @@ table.list .actions button { padding: 3px 8px; font-size: 12px; }
 .modal .dlg-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 12px; color: var(--muted); }
 .modal .dlg-tabs button.on { color: var(--accent-dark); border-bottom-color: var(--accent); font-weight: 600; }
 .link-table { margin-bottom: 16px; display: grid; gap: 6px; justify-items: start; }
-.link-row { display: grid; grid-template-columns: 64px 1fr 170px 130px 30px; gap: 6px; align-items: center; width: 100%; }
+.link-row { display: grid; grid-template-columns: 64px 1fr 170px 250px 30px; gap: 6px; align-items: center; width: 100%; }
 .link-row.head { font-size: 11.5px; color: var(--muted); }
 .link-row input, .link-row select, .cf-row input, .cf-row select, .cond-row input, .cond-row select, .split-add input { border: 1px solid var(--line-strong); border-radius: 6px; padding: 5px 7px; background: #fff; min-width: 0; width: 100%; }
 .link-row button, .cf-row button, .cond-row button { padding: 3px 0; }
@@ -316,3 +316,39 @@ table.list .actions button { padding: 3px 8px; font-size: 12px; }
 .print-pane { flex: 1; overflow: auto; padding: 16px; display: grid; place-items: center; }
 .print-page { box-shadow: 0 2px 14px rgba(0, 0, 0, 0.28); background: #fff; flex: none; }
 .print-error { background: #fff; border-radius: 8px; padding: 18px 22px; max-width: 420px; color: var(--crit); line-height: 1.45; }
+
+/* M3–M5 */
+.link-row .lag { display: grid; grid-template-columns: 70px 1fr; gap: 4px; }
+.stoer-row { display: grid; grid-template-columns: 130px 1.6fr 1fr 1fr 64px 34px 30px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.stoer-row input { border: 1px solid var(--line-strong); border-radius: 6px; padding: 5px 7px; background: #fff; min-width: 0; width: 100%; }
+.weekdays { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; align-self: end; padding-bottom: 6px; }
+.weekdays > span { font-size: 11.5px; color: var(--muted); width: 100%; }
+.ex-row { display: grid; grid-template-columns: 1.6fr 130px 130px 120px 86px 30px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.ex-row input, .ex-row select { border: 1px solid var(--line-strong); border-radius: 6px; padding: 5px 7px; background: #fff; min-width: 0; width: 100%; }
+.ex-row .check input { width: auto; }
+.ex-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.ex-add span { color: var(--muted); font-size: 12px; margin-left: 10px; }
+.inspector h3 { margin: 0 0 2px; font-size: 15px; }
+.inspector ul { margin: 6px 0 10px; padding-left: 18px; line-height: 1.5; }
+.inspector .bad { color: var(--crit); }
+.insp-dates, .insp-slack { color: var(--muted); margin: 0 0 12px; }
+.insp-slack { margin-top: 12px; }
+.insp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.insp-table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 12.5px; }
+.insp-table th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line-strong); padding: 3px 6px; }
+.insp-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.insp-table tbody tr { cursor: pointer; }
+.insp-table tbody tr:hover { background: var(--hover, #f2f5f9); }
+.insp-table tr.driver td { font-weight: 600; }
+.vertrag-mark { font-size: 12px; font-weight: 700; fill: #2c6fbb; }
+.vertrag-mark.strafe { fill: var(--crit); }
+.progress-line { fill: none; stroke: #d64545; stroke-width: 1.6; pointer-events: none; }
+.status-line { stroke: #d64545; stroke-width: 1; stroke-dasharray: 5 4; opacity: 0.7; }
+.stand-add { display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 6px; }
+.inline-input { border: 1px solid transparent; border-radius: 5px; padding: 3px 5px; background: transparent; width: 100%; min-width: 90px; }
+.inline-input:hover, .inline-input:focus { border-color: var(--line-strong); background: #fff; }
+.lane-hide { margin-left: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; opacity: 0; padding: 0 4px; }
+.lane-label:hover .lane-hide { opacity: 1; }
+.lane-show { margin-left: 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: #fff; font-size: 11px; padding: 1px 6px; cursor: pointer; }
+.rnote { font-size: 11px; color: var(--muted); padding: 0 4px; }
+.tpl-text { color: var(--muted); font-size: 12px; }

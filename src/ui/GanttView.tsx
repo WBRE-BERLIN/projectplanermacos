@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { projectFinish, validSplits, workParts } from '../core/scheduler';
-import { getCal } from '../core/calendar';
-import { fmt, fmtDuration } from '../core/dates';
+import { getCal, taskCal } from '../core/calendar';
+import { fmt, fmtDuration, today } from '../core/dates';
 import { setDurationByFinish, setStart } from '../core/ops';
 import type { LinkType, Task } from '../core/types';
 import { apply, getState, set, useApp } from '../store';
@@ -21,7 +21,7 @@ interface Box {
 }
 
 /** Right-angled connector between two bars, with an arrow head at the successor. */
-function linkPath(a: Box, b: Box, type: LinkType): { d: string; head: string } {
+export function linkPath(a: Box, b: Box, type: LinkType): { d: string; head: string } {
   const mid = a.y + (b.y > a.y ? ROW_H / 2 : -ROW_H / 2);
   const arrow = (x: number, y: number, dir: 'r' | 'l' | 'd' | 'u') => {
     const s = 4.5;
@@ -61,6 +61,8 @@ function barBox(t: Task, s: Scale, row: number): Box {
   return { x1: s.x(t.start), x2: s.x(t.finish + 1), y };
 }
 
+const PATH = { pred: '#e2b93b', driving: '#e8833a', succ: '#c39be6', driven: '#7d3fbf' };
+
 export function GanttView() {
   const app = useApp();
   const p = app.project;
@@ -77,6 +79,33 @@ export function GanttView() {
   const svgRef = useRef<SVGSVGElement>(null);
   const [gridW, setGridW] = useState(800);
   const height = (rows.length + BLANK_ROWS) * ROW_H;
+  // "Vorgangspfad": what leads to the selected task and what follows from it
+  const pathColor = useMemo(() => {
+    const m = new Map<number, string>();
+    const own = app.path && app.selection.length === 1 ? p.tasks.find((t) => t.id === app.selection[0]) : undefined;
+    if (!own) return m;
+    const byId = new Map(p.tasks.map((t) => [t.id, t]));
+    const succs = new Map<number, Task[]>();
+    for (const t of p.tasks) for (const l of t.preds) succs.set(l.pred, [...(succs.get(l.pred) ?? []), t]);
+    const walk = (from: Task, next: (t: Task) => Task[], color: string) => {
+      const todo = [...next(from)];
+      const seen = new Set<number>();
+      while (todo.length) {
+        const t = todo.pop()!;
+        if (seen.has(t.id) || t.id === own.id) continue;
+        seen.add(t.id);
+        m.set(t.id, color);
+        todo.push(...next(t));
+      }
+    };
+    const some = (ids: number[] | undefined) => (ids ?? []).map((id) => byId.get(id)).filter((t): t is Task => !!t);
+    walk(own, (t) => some(t.preds.map((l) => l.pred)), PATH.pred);
+    walk(own, (t) => succs.get(t.id) ?? [], PATH.succ);
+    walk(own, (t) => some(t.drivers), PATH.driving);
+    walk(own, (t) => (succs.get(t.id) ?? []).filter((x) => x.drivers?.includes(t.id)), PATH.driven);
+    return m;
+  }, [p, app.path, app.selection]);
+  const status = p.statusDate ?? today();
   const rowOf = useMemo(() => {
     const m = new Map<number, number>();
     rows.forEach((r, i) => r.kind === 'task' && m.set(r.task.id, i));
@@ -226,12 +255,13 @@ export function GanttView() {
     const t = r.task;
     const selected = app.selection.includes(t.id);
     const crit = app.showCritical && t.critical;
+    const onPath = pathColor.get(t.id);
     const dragging = drag?.id === t.id && drag.mode !== 'link' ? drag : null;
     const off = t.inactive ? ' inactive' : '';
     const base = compareMap.get(t.id);
     const barY = top + (compare ? 6 : 8);
     const barH = compare ? 11 : 14;
-    const tip = `${t.name}\n${fmt(t.start)} – ${fmt(t.finish)} · ${fmtDuration(t.duration)}${t.gewerk ? `\nGewerk: ${t.gewerk}` : ''}${t.slack !== undefined && !t.summary ? `\nGesamtpuffer: ${t.slack}t` : ''}`;
+    const tip = `${t.name}\n${fmt(t.start)} – ${fmt(t.finish)} · ${fmtDuration(t.duration, !!t.elapsed && !t.summary, !!t.estimated && !t.summary)}${t.vertrag ? `\n${t.vertrag === 'strafe' ? 'Vertragstermin mit Vertragsstrafe' : 'Vertragstermin'}` : ''}${t.warn ? `\n⚠ ${t.warn}` : ''}${t.gewerk ? `\nGewerk: ${t.gewerk}` : ''}${t.slack !== undefined && !t.summary ? `\nGesamtpuffer: ${t.slack}t` : ''}`;
 
     if (r.hit) bars.push(<rect key={`h${t.id}`} x={0} y={top} width={scale.width} height={ROW_H} className="row-hl" />);
     if (selected) bars.push(<rect key={`s${t.id}`} x={0} y={top} width={scale.width} height={ROW_H} className="row-sel" />);
@@ -263,7 +293,7 @@ export function GanttView() {
       bars.push(
         <g key={t.id} className={`bar milestone${crit ? ' crit' : ''}${selected ? ' selected' : ''}${off}`} onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} onContextMenu={(e) => openMenu(e, t.id)} onDoubleClick={() => set({ dialog: { type: 'task', id: t.id } })}>
           <title>{tip}</title>
-          <path d={`M${cx},${cy - 8}l8,8l-8,8l-8,-8z`} />
+          <path d={`M${cx},${cy - 8}l8,8l-8,8l-8,-8z`} style={onPath ? { fill: onPath } : undefined} />
           <text x={cx + 13} y={cy + 4} className="bar-label">
             {fmt(t.start).slice(3, 9)}
           </text>
@@ -274,9 +304,9 @@ export function GanttView() {
       const growBy = dragging?.mode === 'resize' ? dragging.delta : 0;
       const x = scale.x(t.start + moveBy);
       const w = Math.max(3, (t.finish + 1 - t.start + growBy) * scale.px);
-      const color = crit ? '#d64545' : taskColor(t, p, app.colorBy);
+      const color = onPath ?? (crit ? '#d64545' : taskColor(t, p, app.colorBy));
       // an interrupted task is drawn as its working stretches, joined by a dotted line
-      const parts = validSplits(t).length && dragging?.mode !== 'resize' ? workParts(t, cal) : null;
+      const parts = validSplits(t).length && dragging?.mode !== 'resize' ? workParts(t, taskCal(p, t)) : null;
       // segment boundaries inside the bar, by working days
       const seg: React.ReactNode[] = [];
       if (t.segments && t.segments.length > 1 && !dragging && !parts) {
@@ -322,8 +352,34 @@ export function GanttView() {
       }
     }
 
+    if (t.vertrag) {
+      const vx = scale.x(t.finish + 1) + (t.duration === 0 && !t.summary ? 56 : 4);
+      bars.push(
+        <text key={`v${t.id}`} x={vx} y={top + 13} className={`vertrag-mark${t.vertrag === 'strafe' ? ' strafe' : ''}`}>
+          §<title>{t.vertrag === 'strafe' ? 'Vertragstermin mit Vertragsstrafe' : 'Vertragstermin'}</title>
+        </text>,
+      );
+    }
     addLinks(t, row);
   });
+
+  // progress line: from the status date to where each task really stands
+  let progress: React.ReactNode = null;
+  if (app.progressLine) {
+    const sx = scale.x(status + 1);
+    const pts: string[] = [`${sx},${Math.max(0, win.first) * ROW_H}`];
+    rows.forEach((r, row) => {
+      if (row < win.first || row > win.last || r.kind !== 'task') return;
+      const t = r.task;
+      const top = row * ROW_H;
+      let px = sx;
+      if (!t.summary && !t.inactive && t.duration > 0 && t.percent < 100 && (t.percent > 0 || t.start <= status)) px = scale.x(t.start) + (scale.x(t.finish + 1) - scale.x(t.start)) * (t.percent / 100);
+      if (px !== sx) pts.push(`${sx},${top + 2}`, `${px},${top + ROW_H / 2}`, `${sx},${top + ROW_H - 2}`);
+    });
+    pts.push(`${sx},${Math.min(rows.length, win.last + 1) * ROW_H}`);
+    progress = <polyline points={pts.join(' ')} className="progress-line" />;
+  }
+  const statusLine = p.statusDate !== undefined ? <line x1={scale.x(status + 1)} x2={scale.x(status + 1)} y1={0} y2={height} className="status-line"><title>{`Statusdatum ${fmt(status)}`}</title></line> : null;
 
   // while a link is being dragged: a line from the source bar to the pointer
   let linkLine: React.ReactNode = null;
@@ -356,8 +412,10 @@ export function GanttView() {
         <svg ref={svgRef} width={scale.width} height={height} className="chart" onPointerDown={() => set({ selection: [] })}>
           <TimeGrid scale={scale} cal={cal} height={height} />
           {rows.map((_, r) => (r < win.first || r > win.last ? null : <line key={r} x1={0} x2={scale.width} y1={(r + 1) * ROW_H - 0.5} y2={(r + 1) * ROW_H - 0.5} className="rowline" />))}
+          {statusLine}
           {bars}
           <g className="links">{links}</g>
+          {progress}
           {linkLine}
         </svg>
       </div>

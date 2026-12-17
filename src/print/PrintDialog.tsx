@@ -92,7 +92,7 @@ export function PrintDialog() {
         return display(t, key, p);
       },
       base: compare ? (t: Task) => compareMap.get(t.id) : undefined,
-      groups: s.view === 'lanes' ? buildGroups(p, app.laneGroup, px, app.filter, custom) : [],
+      groups: s.view === 'lanes' ? buildGroups(p, app.laneGroup, px, app.filter, custom, new Set(app.hiddenLanes)) : [],
       legend,
     });
     const first = layoutPrint(input(app.zoom));

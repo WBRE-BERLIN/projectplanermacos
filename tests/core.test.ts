@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { easter, getCal, holidays } from '../src/core/calendar';
-import { day, fmt, isoWeek, parseDate, parseDuration } from '../src/core/dates';
+import { day, fmt, isoWeek, parseDate, parseDuration, parseDurationEx } from '../src/core/dates';
 import { exportMspdi, importMspdi } from '../src/core/mspdi';
 import {
-  addLink, addTerminstand, blankTask, deleteTasks, deserialize, formatPreds, indent, linkTasks, moveTask,
+  addLink, addTerminstand, asTemplate, blankTask, deleteTasks, deserialize, formatPreds, indent, insertProject, linkTasks, moveTask, setActual,
   newProject, parsePreds, restoreTerminstand, serialize, setStart, updateTask, visibleRows,
 } from '../src/core/ops';
 import { schedule } from '../src/core/scheduler';
@@ -363,5 +363,168 @@ describe('M2: Excel, CSV and printing', () => {
     expect(a0.pages.length).toBe(1);
     expect(make({ paper: 'roll', roll: 914, dayMm: 2 }).pages[0].h).toBe(914);
     expect(make({ paper: 'A4', landscape: false, fontPt: 16 }).error).toMatch(/Tabelle ist breiter/);
+  });
+});
+
+describe('M3: calculation', () => {
+  it('counts continuous durations and lags in calendar days', () => {
+    // Monday 1 March 2027; 8 March is a holiday in Berlin
+    const p = proj([
+      { name: 'Estrich', duration: 2 },
+      { name: 'Trocknung', duration: 10, elapsed: true, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+      { name: 'Belag', duration: 1, preds: [{ pred: 2, type: 'FS', lag: 0 }] },
+      { name: 'Abnahme', duration: 1, preds: [{ pred: 1, type: 'FS', lag: 5, unit: 'e' }] },
+      { name: 'Halbzeit', duration: 1, preds: [{ pred: 2, type: 'SS', lag: 50, unit: '%' }] },
+    ], day(2027, 3, 1));
+    const t = schedule(p).tasks;
+    expect(d(t[0])).toEqual(['Mo 01.03.27', 'Di 02.03.27']);
+    // ten calendar days from Wednesday, weekend and holiday included
+    expect(d(t[1])).toEqual(['Mi 03.03.27', 'Fr 12.03.27']);
+    expect(fmt(t[2].start)).toBe('Mo 15.03.27');
+    // five calendar days after Tuesday evening is Sunday evening; Monday 8 March is a holiday
+    expect(fmt(t[3].start)).toBe('Di 09.03.27');
+    // half of ten days after the start of the drying time
+    expect(fmt(t[4].start)).toBe('Di 09.03.27');
+    expect(formatPreds(t[3], t)).toBe('1EA+5ft');
+    expect(parsePreds('2AA+50%;1EA-2ft', t)).toEqual([
+      { pred: 2, type: 'SS', lag: 50, unit: '%' },
+      { pred: 1, type: 'FS', lag: -2, unit: 'e' },
+    ]);
+    expect(parseDurationEx('3 fTage?')).toEqual({ days: 3, elapsed: true, estimated: true });
+    expect(parseDurationEx('2fw')).toEqual({ days: 14, elapsed: true, estimated: false });
+    expect(parseDurationEx('2w')).toEqual({ days: 10, elapsed: false, estimated: false });
+  });
+  it('plans a task in its own calendar', () => {
+    let p = proj([
+      { name: 'Rohbau', duration: 6, calendar: 'sechs' },
+      { name: 'Danach', duration: 1, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+    ], day(2027, 3, 1));
+    p = { ...p, calendars: [{ id: 'sechs', name: '6-Tage-Woche', def: { workWeek: [false, true, true, true, true, true, true], bundesland: 'BE', exceptions: [] } }] };
+    const t = schedule(p).tasks;
+    // six days with Saturday: Monday to Saturday
+    expect(d(t[0])).toEqual(['Mo 01.03.27', 'Sa 06.03.27']);
+    // the follower works Monday to Friday, and Monday is a holiday
+    expect(fmt(t[1].start)).toBe('Di 09.03.27');
+    expect(t[0].critical).toBe(true);
+  });
+  it('repeats yearly exceptions', () => {
+    const cal = getCal({ workWeek: [false, true, true, true, true, true, false], bundesland: '', exceptions: [{ from: day(2026, 12, 24), to: day(2027, 1, 6), name: 'Winterpause', working: false, yearly: true }] });
+    expect(cal.isWorking(day(2028, 1, 5))).toBe(false);
+    expect(cal.isWorking(day(2028, 1, 7))).toBe(true);
+    expect(cal.holidayName(day(2029, 12, 27))).toBe('Winterpause');
+  });
+  it('schedules backwards from the project finish', () => {
+    let p = proj([
+      { name: 'A', duration: 5 },
+      { name: 'B', duration: 3, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+      { name: 'C', duration: 1 },
+      { name: 'Ende', duration: 0, preds: [{ pred: 2, type: 'FS', lag: 0 }] },
+    ]);
+    p = schedule({ ...p, fromFinish: true, finish: day(2027, 3, 19) });
+    const t = p.tasks;
+    expect(d(t[1])).toEqual(['Mi 17.03.27', 'Fr 19.03.27']);
+    expect(d(t[0])).toEqual(['Mi 10.03.27', 'Di 16.03.27']);
+    expect(d(t[2])).toEqual(['Fr 19.03.27', 'Fr 19.03.27']);
+    expect(fmt(t[3].start)).toBe('Fr 19.03.27');
+    expect(fmt(p.start)).toBe('Mi 10.03.27');
+    expect(t[0].reason).toBe('projectFinish');
+  });
+  it('finds several critical paths and honours the threshold', () => {
+    const base = proj([
+      { name: 'Lang', duration: 10 },
+      { name: 'Kurz', duration: 4 },
+      { name: 'Fast', duration: 9 },
+    ]);
+    expect(base.tasks.map((t) => t.critical)).toEqual([true, false, false]);
+    expect(schedule({ ...base, multiCritical: true }).tasks.map((t) => t.critical)).toEqual([true, true, true]);
+    expect(schedule({ ...base, criticalSlack: 1 }).tasks.map((t) => t.critical)).toEqual([true, false, true]);
+    expect(base.tasks[1].startSlack).toBe(6);
+  });
+  it('explains starts and warns about manual tasks', () => {
+    let p = proj([
+      { name: 'A', duration: 5 },
+      { name: 'B', duration: 2, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+      { name: 'C', duration: 2, manual: true, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+    ]);
+    p = updateTask(p, 3, { start: p.start });
+    expect(p.tasks[1].reason).toBe('link');
+    expect(p.tasks[1].drivers).toEqual([1]);
+    expect(p.tasks[0].reason).toBe('projectStart');
+    expect(p.tasks[2].warn).toMatch(/frühestens/);
+    expect(p.tasks[2].suggest).toBe(p.tasks[1].start);
+    // with the calculation switched off nothing moves
+    const frozen = schedule({ ...p, calcOff: true, tasks: p.tasks.map((t) => (t.id === 1 ? { ...t, duration: 8 } : t)) });
+    expect(frozen.tasks[1].start).toBe(p.tasks[1].start);
+    expect(frozen.tasks[1].warn).toMatch(/frühestens/);
+    expect(schedule({ ...frozen, calcOff: false }).tasks[1].start).toBeGreaterThan(p.tasks[1].start);
+  });
+  it('lengthens a task by its disturbances and keeps reported finishes', () => {
+    let p = proj([{ name: 'A', duration: 5 }, { name: 'B', duration: 1, preds: [{ pred: 1, type: 'FS', lag: 0 }] }]);
+    const before = p.tasks[1].start;
+    p = updateTask(p, 1, { stoerungen: [{ id: 1, date: p.start, text: 'Baugrund', days: 3 }] });
+    expect(getCal(p.calendar).span(before, p.tasks[1].start)).toBe(3);
+    expect(p.tasks[0].duration).toBe(5);
+    p = updateTask(p, 1, { stoerungen: undefined, actualStart: p.tasks[0].start, actualFinish: p.tasks[0].start + 1, percent: 100 });
+    expect(p.tasks[0].duration).toBe(2);
+    expect(p.tasks[0].finish).toBe(p.tasks[0].start + 1);
+  });
+});
+
+describe('M3/M4: exchange with MS Project', () => {
+  it('keeps continuous durations, lag units, own fields, baselines and actual dates', () => {
+    let p = proj([
+      { name: 'Estrich', duration: 2 },
+      { name: 'Trocknung', duration: 10, elapsed: true, estimated: true, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+      { name: 'Belag', duration: 3, preds: [{ pred: 2, type: 'FS', lag: 2, unit: 'e' }, { pred: 1, type: 'SS', lag: 50, unit: '%' }] },
+    ], day(2027, 3, 1));
+    p = { ...p, customFields: [{ id: 'a', name: 'Vergabeeinheit', type: 'text' }, { id: 'b', name: 'Risiko', type: 'number' }, { id: 'c', name: 'Geprüft', type: 'flag' }, { id: 'd', name: 'Freigabe', type: 'date' }] };
+    p = updateTask(p, 1, { custom: { a: 'VE 03', b: 2.5, c: true, d: day(2027, 4, 1) } });
+    p = addTerminstand(p, 'Stand 1');
+    p = updateTask(p, 1, { duration: 4, percent: 100, actualStart: p.tasks[0].start, actualFinish: p.tasks[0].start + 3 });
+    p = schedule({ ...p, statusDate: day(2027, 3, 5) });
+    const back = importMspdi(exportMspdi(p));
+    const t = back.tasks;
+    expect(t.map((x) => [x.start, x.finish])).toEqual(p.tasks.map((x) => [x.start, x.finish]));
+    expect([t[1].elapsed, t[1].estimated, t[1].duration]).toEqual([true, true, 10]);
+    expect(t[2].preds).toEqual(p.tasks[2].preds);
+    expect(back.customFields?.map((f) => [f.name, f.type])).toEqual([['Vergabeeinheit', 'text'], ['Risiko', 'number'], ['Geprüft', 'flag'], ['Freigabe', 'date']]);
+    const id = (name: string) => back.customFields!.find((f) => f.name === name)!.id;
+    expect(t[0].custom).toEqual({ [id('Vergabeeinheit')]: 'VE 03', [id('Risiko')]: 2.5, [id('Geprüft')]: true, [id('Freigabe')]: day(2027, 4, 1) });
+    expect(back.terminstaende.map((s) => s.name)).toEqual(['Basisplan']);
+    expect(back.terminstaende[0].tasks[0].finish).toBe(p.terminstaende[0].tasks[0].finish);
+    expect(t[0].actualFinish).toBe(p.tasks[0].actualFinish);
+    expect(back.statusDate).toBe(day(2027, 3, 5));
+    expect(back.warnings ?? []).toEqual([]);
+  });
+});
+
+describe('M3–M5: plans in plans, templates, progress', () => {
+  it('inserts another plan as a copy and keeps its dates', () => {
+    const main = proj([{ name: 'Eigener Vorgang', duration: 5 }], day(2027, 3, 1));
+    const other = proj([{ name: 'A', duration: 3 }, { name: 'B', duration: 2, preds: [{ pred: 1, type: 'FS', lag: 0 }] }], day(2027, 6, 7));
+    const r = insertProject(main, 1, other, 'Teilprojekt');
+    const t = r.project.tasks;
+    expect(t.map((x) => [x.name, x.level])).toEqual([['Eigener Vorgang', 1], ['Teilprojekt', 1], ['A', 2], ['B', 2]]);
+    expect(fmt(t[2].start)).toBe('Mo 07.06.27');
+    expect(t[3].preds[0].pred).toBe(t[2].id);
+    expect(t[1].summary).toBe(true);
+  });
+  it('turns a plan into a template', () => {
+    let p = proj([{ name: 'A', duration: 3, deadline: day(2027, 3, 12) }, { name: 'B', duration: 2, constraint: 'SNET', constraintDate: day(2027, 3, 15) }], day(2027, 3, 1));
+    p = addTerminstand(setActual(p, 1, { actualFinish: day(2027, 3, 4) }), 'Stand');
+    expect(p.tasks[0].percent).toBe(100);
+    expect(p.tasks[0].duration).toBe(4);
+    const t = asTemplate(p, day(2028, 3, 6));
+    expect(t.terminstaende).toEqual([]);
+    expect(t.tasks[0].percent).toBe(0);
+    expect(fmt(t.tasks[0].start)).toBe('Mo 06.03.28');
+    expect(t.tasks[0].deadline! - p.tasks[0].deadline!).toBe(day(2028, 3, 6) - day(2027, 3, 1));
+    expect(fmt(t.tasks[1].start)).toBe('Mo 20.03.28');
+  });
+  it('reads continuous durations from a table', async () => {
+    const { importTable } = await import('../src/core/tabular');
+    const r = importTable([['Vorgangsname', 'Dauer'], ['Trocknung', '10 fTage?'], ['Belag', '3 Tage']], 'x');
+    expect([r.project.tasks[0].elapsed, r.project.tasks[0].estimated, r.project.tasks[0].duration]).toEqual([true, true, 10]);
+    expect([r.project.tasks[1].elapsed, r.project.tasks[1].duration]).toEqual([undefined, 3]);
   });
 });

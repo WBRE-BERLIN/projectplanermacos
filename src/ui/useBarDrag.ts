@@ -15,6 +15,8 @@ interface Options {
   draggable?: boolean;
   /** Dragging mostly up or down starts a link instead of a move. */
   linkable?: boolean;
+  /** Moving up or down counts as a move too (lane view: into another lane). */
+  vertical?: boolean;
 }
 
 /**
@@ -28,7 +30,7 @@ export function useBarDrag(px: number, onDrop: (d: BarDrag) => void, onClick: (i
   const begin = (e: React.PointerEvent, id: number, mode: 'move' | 'resize', options: Options = {}) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    const { draggable = true, linkable = false } = options;
+    const { draggable = true, linkable = false, vertical = false } = options;
     const x0 = e.clientX;
     const y0 = e.clientY;
     let moved = false;
@@ -38,7 +40,7 @@ export function useBarDrag(px: number, onDrop: (d: BarDrag) => void, onClick: (i
       const dy = ev.clientY - y0;
       if (!moved) {
         if (linkable && mode === 'move' && Math.abs(dy) > 7 && Math.abs(dy) > Math.abs(dx)) current = 'link';
-        else if (!draggable || Math.abs(dx) < 4) return;
+        else if (!draggable || (Math.abs(dx) < 4 && !(vertical && Math.abs(dy) > 7))) return;
         moved = true;
       }
       latest.current = { id, mode: current, delta: Math.round(dx / px), x: ev.clientX, y: ev.clientY };
@@ -51,7 +53,7 @@ export function useBarDrag(px: number, onDrop: (d: BarDrag) => void, onClick: (i
       latest.current = null;
       setDrag(null);
       if (!moved) onClick(id, ev);
-      else if (d && (d.mode === 'link' || d.delta !== 0)) onDrop(d);
+      else if (d && (d.mode === 'link' || d.delta !== 0 || vertical)) onDrop(d);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);

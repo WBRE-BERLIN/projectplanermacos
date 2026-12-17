@@ -84,6 +84,32 @@ export function parseDuration(input: string): number | undefined {
   return Math.max(0, Math.round(days));
 }
 
-export function fmtDuration(d: number): string {
-  return d === 1 ? '1 Tag' : `${d} Tage`;
+export interface DurationInput {
+  days: number;
+  /** "ft", "fw", "fmo": calendar days instead of working days. */
+  elapsed: boolean;
+  /** A trailing question mark marks an estimate. */
+  estimated: boolean;
+}
+
+/** As `parseDuration`, and also reads continuous durations ("3ft", "2fw", "5 fTage") and estimates ("5t?"). */
+export function parseDurationEx(input: string): DurationInput | undefined {
+  const m = /^\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z]*)\.?\s*(\?)?\s*$/.exec(input);
+  if (!m) return undefined;
+  const v = parseFloat(m[1].replace(',', '.'));
+  let u = m[2].toLowerCase();
+  // MS Project: "f" (fortlaufend) in German, "e" (elapsed) in English
+  const elapsed = /^(f(t|w|m)|e(d|w|m))/.test(u);
+  if (elapsed) u = u.slice(1);
+  let days: number;
+  if (u === '' || u.startsWith('t') || u === 'd' || u.startsWith('day')) days = v;
+  else if (u.startsWith('w')) days = v * (elapsed ? 7 : 5);
+  else if (u.startsWith('mo') || u === 'm') days = v * (elapsed ? 30 : 20);
+  else return undefined;
+  return { days: Math.max(0, Math.round(days)), elapsed, estimated: !!m[3] };
+}
+
+export function fmtDuration(d: number, elapsed = false, estimated = false): string {
+  const unit = elapsed ? (d === 1 ? 'fTag' : 'fTage') : d === 1 ? 'Tag' : 'Tage';
+  return `${d} ${unit}${estimated ? '?' : ''}`;
 }

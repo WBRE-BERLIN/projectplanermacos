@@ -112,11 +112,24 @@ export class Cal {
         this.names.set(h.day, h.name);
       }
     }
-    for (const ex of def.exceptions) {
-      for (let d = Math.max(ex.from, this.base); d <= Math.min(ex.to, end); d++) {
+    const mark = (from: number, to: number, ex: { name: string; working: boolean }) => {
+      for (let d = Math.max(from, this.base); d <= Math.min(to, end); d++) {
         this.work[d - this.base] = ex.working ? 1 : 0;
         if (ex.working) this.names.delete(d);
         else this.names.set(d, ex.name);
+      }
+    };
+    for (const ex of def.exceptions) {
+      if (!ex.yearly) {
+        mark(ex.from, ex.to, ex);
+        continue;
+      }
+      // the same days every year; a span over New Year keeps its length
+      const a = ymd(ex.from);
+      const len = Math.max(0, ex.to - ex.from);
+      for (let y = BASE_YEAR; y <= END_YEAR; y++) {
+        const from = day(y, a.m, a.d);
+        mark(from, from + len, ex);
       }
     }
     let count = 0;
@@ -158,6 +171,33 @@ export class Cal {
     return this.days[Math.min(Math.max(p, 0), this.days.length - 1)];
   }
 
+  // ---- boundaries: boundary b is the moment day b begins, which is also the end of day b - 1 ----
+
+  /** Start of the first working day on or after boundary `b`. */
+  fwd(b: number): number {
+    return this.dayOf(this.atOrAfter(b));
+  }
+
+  /** End of `n` working days that begin at or after `b`. */
+  add(b: number, n: number): number {
+    return n <= 0 ? b : this.dayOf(this.atOrAfter(b) + n - 1) + 1;
+  }
+
+  /** Start of the working day from which `n` working days end at or before `b`. */
+  sub(b: number, n: number): number {
+    return n <= 0 ? b : this.dayOf(this.endAtOrBefore(b - 1) - n);
+  }
+
+  /** End of the last working day before boundary `b`. */
+  endNorm(b: number): number {
+    return this.dayOf(this.endAtOrBefore(b - 1) - 1) + 1;
+  }
+
+  /** Working days from boundary `a` to boundary `b`; negative when `b` lies before `a`. */
+  span(a: number, b: number): number {
+    return this.atOrAfter(b) - this.atOrAfter(a);
+  }
+
   /** Working days between two dates, both inclusive. */
   workdaysBetween(from: number, to: number): number {
     return Math.max(0, this.endAtOrBefore(to) - this.atOrAfter(from));
@@ -170,9 +210,22 @@ export function getCal(def: CalendarDef): Cal {
   const key = JSON.stringify(def);
   let c = cache.get(key);
   if (!c) {
-    if (cache.size > 8) cache.clear();
+    if (cache.size > 40) cache.clear();
     c = new Cal(def);
     cache.set(key, c);
   }
   return c;
+}
+
+/** Every day counts: the calendar of tasks with a continuous ("fortlaufende") duration. */
+export const ALL_DAYS: CalendarDef = { workWeek: [true, true, true, true, true, true, true], bundesland: '', exceptions: [] };
+
+/** The calendar a task is planned in: all days for a continuous duration, its own calendar, or the project's. */
+export function taskCal(p: { calendar: CalendarDef; calendars?: { id: string; def: CalendarDef }[] }, t: { elapsed?: boolean; calendar?: string; summary?: boolean }): Cal {
+  if (!t.summary) {
+    if (t.elapsed) return getCal(ALL_DAYS);
+    const own = t.calendar ? p.calendars?.find((c) => c.id === t.calendar) : undefined;
+    if (own) return getCal(own.def);
+  }
+  return getCal(p.calendar);
 }

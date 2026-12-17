@@ -8,6 +8,8 @@ export interface Link {
   pred: number;
   type: LinkType;
   lag: number;
+  /** 'e' = the lag counts calendar days ("fortlaufend"), '%' = percent of the predecessor's duration. */
+  unit?: 'e' | '%';
 }
 
 /** A small planning step inside one task. The task's duration is the sum of its segments. */
@@ -22,6 +24,26 @@ export interface Split {
   after: number;
   days: number;
 }
+
+/** Something that held a task up ("Störung", "Behinderung"). Its days lengthen the task. */
+export interface Stoerung {
+  id: number;
+  /** Day it was reported. */
+  date: number;
+  text: string;
+  /** Working days the task is held up. */
+  days: number;
+  /** Who caused it, e.g. "Bauherr", "Vorunternehmer", "Witterung". */
+  cause?: string;
+  /** Reference of the letter, e.g. "Behinderungsanzeige Nr. 3". */
+  ref?: string;
+}
+
+export type Rolle = 'Bauherr' | 'Planer' | 'Firma' | 'Behörde';
+export const ROLLEN: Rolle[] = ['Bauherr', 'Planer', 'Firma', 'Behörde'];
+
+/** Why a task starts where it starts; filled by the scheduler for the inspector. */
+export type Reason = 'projectStart' | 'link' | 'constraint' | 'actual' | 'manual' | 'alap' | 'calcOff' | 'children' | 'projectFinish';
 
 export type CustomType = 'text' | 'number' | 'date' | 'flag' | 'list' | 'light';
 
@@ -79,6 +101,22 @@ export interface Task {
   priority?: number;
   /** Day the task was added. */
   created?: number;
+  /** "Fortlaufende Dauer": the duration counts calendar days, e.g. drying time over the weekend. */
+  elapsed?: boolean;
+  /** The duration is an estimate, shown as "5 Tage?". */
+  estimated?: boolean;
+  /** Id of one of the plan's calendars; without it the project calendar applies. */
+  calendar?: string;
+  /** Last day of work once the task is done. */
+  actualFinish?: number;
+  stoerungen?: Stoerung[];
+  /** Contract date; 'strafe' = with a contractual penalty. */
+  vertrag?: 'termin' | 'strafe';
+  /** Who has to act, and their name. */
+  rolle?: Rolle;
+  beteiligter?: string;
+  /** Amount in Euro that falls due over the task, for the cash-flow plan. */
+  cost?: number;
 
   // ---- computed by the scheduler ----
   summary?: boolean;
@@ -87,8 +125,17 @@ export interface Task {
   slack?: number;
   /** Working days the task can slip without moving any successor. */
   freeSlack?: number;
+  /** Working days between early and late start, and between early and late finish. */
+  startSlack?: number;
+  finishSlack?: number;
   lateStart?: number;
   lateFinish?: number;
+  /** Ids of the predecessors that decide the start. */
+  drivers?: number[];
+  reason?: Reason;
+  /** A manually planned task that starts before its links allow: the text says so, `suggest` is the earliest start. */
+  warn?: string;
+  suggest?: number;
   wbs?: string;
   /** Milestone sits at the end of its day (driven by a finish), not at the start. */
   msEnd?: boolean;
@@ -99,6 +146,15 @@ export interface CalendarException {
   to: number;
   name: string;
   working: boolean;
+  /** Comes back every year on the same days (e.g. winter break). */
+  yearly?: boolean;
+}
+
+/** A further calendar of the plan, e.g. a six-day week for the shell construction. */
+export interface NamedCalendar {
+  id: string;
+  name: string;
+  def: CalendarDef;
 }
 
 export interface CalendarDef {
@@ -112,6 +168,9 @@ export interface CalendarDef {
 export interface Gewerk {
   name: string;
   color: string;
+  /** Cost group after DIN 276, e.g. "330". */
+  kg?: string;
+  firma?: string;
 }
 
 /** A saved schedule state (Terminstand) to compare against or to restore. */
@@ -121,6 +180,12 @@ export interface Terminstand {
   created: string;
   tasks: Task[];
   start: number;
+  comment?: string;
+  /** Why it was saved, e.g. "Monatsbericht 03/2027". */
+  anlass?: string;
+  /** Who released it and when, e.g. the client. */
+  freigabeDurch?: string;
+  freigabeAm?: number;
 }
 
 export interface Project {
@@ -132,6 +197,20 @@ export interface Project {
   gewerke: Gewerk[];
   terminstaende: Terminstand[];
   customFields?: CustomField[];
+  calendars?: NamedCalendar[];
+  /** Schedule backwards from `finish`: every task lies as late as possible. */
+  fromFinish?: boolean;
+  finish?: number;
+  /** Tasks with this much total slack or less are critical (working days, default 0). */
+  criticalSlack?: number;
+  /** Every chain of tasks gets its own critical path. */
+  multiCritical?: boolean;
+  /** Automatic calculation is off: tasks stay where they are until "Jetzt berechnen". */
+  calcOff?: boolean;
+  /** Day up to which progress has been reported. */
+  statusDate?: number;
+  /** Areas as a tree, one path per entry: "Haus A", "Haus A / EG". */
+  bereiche?: string[];
   /** "Seite einrichten" as last used for this plan. */
   print?: import('../print/model').PrintSettings;
   nextId: number;

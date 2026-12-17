@@ -1,5 +1,5 @@
 import { getCal } from './calendar';
-import { parseDate, parseDuration } from './dates';
+import { parseDate, parseDurationEx } from './dates';
 import { blankTask, newProject, parsePreds } from './ops';
 import { schedule } from './scheduler';
 import type { Project, Task } from './types';
@@ -76,7 +76,11 @@ export function importTable(rows: Cell[][], name: string): TableImport {
     const start = dateOf(get(r, 'start'));
     const finish = dateOf(get(r, 'finish'));
     const dur = get(r, 'duration');
-    const d = typeof dur === 'number' ? Math.max(0, Math.round(dur)) : str(dur) ? parseDuration(str(dur)) : undefined;
+    // "10 fTage?" from our own export keeps its continuous duration and the estimate mark
+    const typed = typeof dur === 'number' ? undefined : parseDurationEx(str(dur).replace(/\s*f?Tag(e)?/i, (m) => (/f/i.test(m) ? 'ft' : 't')));
+    const d = typeof dur === 'number' ? Math.max(0, Math.round(dur)) : typed?.days;
+    if (typed?.elapsed) t.elapsed = true;
+    if (typed?.estimated) t.estimated = true;
     if (d !== undefined) t.duration = d;
     else if (start !== undefined && finish !== undefined) t.duration = Math.max(0, cal.workdaysBetween(start, finish));
     if (start !== undefined) {
