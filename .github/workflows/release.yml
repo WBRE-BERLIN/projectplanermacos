@@ -75,6 +75,14 @@ jobs:
           for v in UPDATE_FEED_URL UPDATER_PUBLIC_KEY TAURI_SIGNING_PRIVATE_KEY UPDATE_FTP_HOST UPDATE_FTP_USER UPDATE_FTP_PASSWORD; do
             if [[ -n "${!v}" ]]; then echo "ok       $v"; else echo "missing  $v"; missing+=("$v"); fi
           done
+          # A key that cannot be read should stop the run here, not after 20 minutes of building.
+          for v in TAURI_SIGNING_PRIVATE_KEY UPDATER_PUBLIC_KEY; do
+            key="$(printf '%s' "${!v%%\%*}" | tr -d ' \t\r\n')"
+            if [[ -n "$key" ]] && ! printf '%s' "$key" | base64 -d > /dev/null 2>&1; then
+              echo "::error::$v is not a valid key (it should be the unchanged content of the key file)."
+              exit 1
+            fi
+          done
           if [[ ${#missing[@]} -gt 0 ]]; then
             echo "::warning::Updates are not set up yet. Missing: ${missing[*]}. The app is built without the update function."
           fi
@@ -137,8 +145,9 @@ jobs:
           done
           # A key copied from a terminal may carry the "%" that zsh prints after a file without a
           # final line break, or blanks. Neither is part of a base64 key.
-          TAURI_SIGNING_PRIVATE_KEY="$(printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d ' \t\r\n%')"
-          UPDATER_PUBLIC_KEY="$(printf '%s' "$UPDATER_PUBLIC_KEY" | tr -d ' \t\r\n%')"
+          # Everything from that "%" on is dropped: the next prompt may have been copied as well.
+          TAURI_SIGNING_PRIVATE_KEY="$(printf '%s' "${TAURI_SIGNING_PRIVATE_KEY%%\%*}" | tr -d ' \t\r\n')"
+          UPDATER_PUBLIC_KEY="$(printf '%s' "${UPDATER_PUBLIC_KEY%%\%*}" | tr -d ' \t\r\n')"
           export TAURI_SIGNING_PRIVATE_KEY UPDATER_PUBLIC_KEY
           if [[ -n "$UPDATE_FEED_URL" && -n "$UPDATER_PUBLIC_KEY" && -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
             # The update address and key are built into the app here.
