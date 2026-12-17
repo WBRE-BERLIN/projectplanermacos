@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { fmt, today } from '../core/dates';
 import { projectFinish } from '../core/scheduler';
-import { checkForUpdate, isTauri, type UpdateInfo } from '../files';
+import { isTauri } from '../files';
+import { useUpdater } from './updater';
 import { redo, set, setColumns, setTables, undo, useApp, ZOOMS, type ColorBy, type LaneGroup } from '../store';
 import { actions } from './actions';
 import { LinkDialog, ProjectDialog, RecurringDialog, StaendeDialog, TaskDialog } from './Dialogs';
@@ -38,7 +39,7 @@ const Group = ({ title, children }: { title: string; children: React.ReactNode }
 
 const Stack = ({ children }: { children: React.ReactNode }) => <div className="rstack">{children}</div>;
 
-function Ribbon() {
+function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
   const app = useApp();
   const n = app.selection.length;
   const tab = app.ribbonTab;
@@ -108,6 +109,12 @@ function Ribbon() {
             </Group>
             <Group title="Ausgabe">
               <Btn big icon="print" label="Drucken und PDF" title="Seite einrichten, Seitenansicht, PDF (⌘P)" onClick={() => set({ dialog: { type: 'print' } })} />
+            </Group>
+            <Group title="Updates">
+              <Btn big icon="refresh" label={updater.state.step === 'checking' ? 'Suche …' : 'Nach Updates suchen'} title="Fragt den Update-Server nach einer neueren Version. Die App fragt auch von selbst: beim Start und alle vier Stunden." disabled={updater.state.step === 'checking' || updater.state.step === 'loading'} onClick={updater.check} />
+              <label className="check small" title="Neue Versionen werden im Hintergrund geladen und installiert; sie laufen ab dem nächsten Start. Ohne Haken erscheint nur ein Hinweis in der Statusleiste.">
+                <input type="checkbox" checked={updater.auto} onChange={(e) => updater.setAuto(e.target.checked)} /> Automatisch installieren
+              </label>
             </Group>
             <Group title="Excel">
               <Btn big icon="excel" label="Excel exportieren" title="Die Tabelle mit ihren Spalten und dem Filter als Excel-Arbeitsmappe (.xlsx)" onClick={() => actions.exportExcel('xlsx')} />
@@ -482,14 +489,10 @@ function Tool({ name, other }: { name: string; other?: { name: string; tasks: im
 export function App() {
   const app = useApp();
   const p = app.project;
-  const [update, setUpdate] = useState<UpdateInfo>();
+  const updater = useUpdater();
   const [find, setFind] = useState('');
 
   const findNext = (dir: 1 | -1) => actions.find(find, dir);
-
-  useEffect(() => {
-    checkForUpdate().then(setUpdate);
-  }, []);
 
   useEffect(() => {
     document.title = `${app.dirty ? '• ' : ''}${app.fileName} – ProjectPlaner`;
@@ -563,7 +566,7 @@ export function App() {
         />
         <div className="brand">ProjectPlaner</div>
       </div>
-      <Ribbon />
+      <Ribbon updater={updater} />
       <div className="main">{app.view === 'gantt' ? <GanttView /> : <LaneView />}</div>
       <div className="status">
         <span>{leaves.length} Vorgänge</span>
@@ -583,9 +586,19 @@ export function App() {
           </span>
         )}
         <span className="spacer" />
-        {update && (
-          <button className="update" onClick={() => update.install().catch((e) => set({ message: `Update fehlgeschlagen: ${e}` }))}>
-            Update {update.version} installieren und neu starten
+        {updater.state.step === 'loading' && (
+          <span className="update-note">
+            Update {updater.state.version} wird geladen{updater.state.share !== undefined ? ` … ${Math.round(updater.state.share * 100)} %` : ' …'}
+          </span>
+        )}
+        {updater.state.step === 'found' && (
+          <button className="update" onClick={() => void updater.install()}>
+            Update {updater.state.version} installieren
+          </button>
+        )}
+        {updater.state.step === 'ready' && (
+          <button className="update" title="Die neue Version ist installiert und läuft ab dem nächsten Start" onClick={updater.restart}>
+            Version {updater.state.version} ist installiert – jetzt neu starten
           </button>
         )}
         <span title="Codename des Releases, siehe Roadmap">

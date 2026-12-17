@@ -349,7 +349,7 @@ Braucht einen API-Schlüssel, der sicher auf dem Rechner abgelegt wird.
 ## M11 „Wannsee“ – Auslieferung Mac
 
 - ✅ Mac-App für Apple Silicon und Intel, gebaut auf GitHub
-- ◐ Updates über den WBRE-Update-Server (Ablauf steht; es fehlen Schlüssel und Zugangsdaten im Repo)
+- ◐ Updates über den WBRE-Update-Server: Die App sucht beim Start und alle vier Stunden, lädt und installiert im Hintergrund; „Nach Updates suchen“ unter Datei. Es fehlen noch Schlüssel und Zugangsdaten im Repo, und der Ablauf ist noch nie echt gelaufen
 - ☐ Signatur und Notarisierung mit dem Apple-Developer-Konto, einschließlich der mitgelieferten Java-Laufzeit
 - ☐ Doppelklick auf `.wbplan` und `.mpp` öffnet die App; Dateien auf das Fenster ziehen
 - ☐ Zuletzt verwendete Dateien, Startbildschirm

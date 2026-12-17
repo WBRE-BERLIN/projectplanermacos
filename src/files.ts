@@ -133,29 +133,51 @@ export async function openAnyProject(): Promise<(OpenedFile & { kind: 'wbplan' |
   return /\.xml$/i.test(path) ? { name, kind: 'mspdi', source: path, text } : { name, path, source: path, kind: 'wbplan', text };
 }
 
-export interface UpdateInfo {
-  version: string;
-  install: () => Promise<void>;
-}
+/** What asking the update server came to. `off` = this build has no update address (test build, browser). */
+export type UpdateCheck =
+  | { state: 'off' }
+  | { state: 'current' }
+  | { state: 'error'; message: string }
+  | {
+      state: 'found';
+      version: string;
+      /** Downloads the new version and puts it in place of this one; it runs from the next start. `share` is 0..1. */
+      install: (onProgress?: (share: number | undefined) => void) => Promise<void>;
+    };
 
-/** Asks the update server for a newer version. Never throws; without a server it finds nothing. */
-export async function checkForUpdate(): Promise<UpdateInfo | undefined> {
-  if (!isTauri) return undefined;
+/** Asks the update server for a newer version. Never throws. */
+export async function findUpdate(): Promise<UpdateCheck> {
+  if (!isTauri) return { state: 'off' };
   try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    if (!(await invoke<boolean>('has_updater'))) return { state: 'off' };
     const { check } = await import('@tauri-apps/plugin-updater');
     const update = await check();
-    if (!update) return undefined;
+    if (!update) return { state: 'current' };
     return {
+      state: 'found',
       version: update.version,
-      install: async () => {
-        await update.downloadAndInstall();
-        const { relaunch } = await import('@tauri-apps/plugin-process');
-        await relaunch();
+      install: async (onProgress) => {
+        let total: number | undefined;
+        let done = 0;
+        await update.downloadAndInstall((e) => {
+          if (e.event === 'Started') total = e.data.contentLength || undefined;
+          else if (e.event === 'Progress') {
+            done += e.data.chunkLength;
+            onProgress?.(total ? Math.min(1, done / total) : undefined);
+          } else onProgress?.(1);
+        });
       },
     };
-  } catch {
-    return undefined;
+  } catch (e) {
+    return { state: 'error', message: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** Starts the app again, e.g. into a version that was just installed. */
+export async function restartApp(): Promise<void> {
+  const { relaunch } = await import('@tauri-apps/plugin-process');
+  await relaunch();
 }
 
 /** Saves binary data such as a PDF or an Excel file. Returns what was written, or undefined when cancelled. */

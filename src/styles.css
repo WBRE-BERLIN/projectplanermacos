@@ -360,3 +360,4 @@ table.list .actions button { padding: 3px 8px; font-size: 12px; }
 .hours-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
 .hours-row input[type='time'] { width: 96px; }
 .hours-row .muted { color: var(--muted, #6b7280); }
+.status .update-note { color: var(--accent); }

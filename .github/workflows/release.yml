@@ -56,6 +56,26 @@ jobs:
           echo "CODENAME=$(node -p "require('./package.json').codename || ''")" >> "$GITHUB_ENV"
           npm version "$VERSION" --no-git-tag-version --allow-same-version
 
+      # Says at the top of the run which settings are there, by name only, before 15 minutes of building.
+      - name: Settings
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATE_FTP_HOST: ${{ secrets.UPDATE_FTP_HOST }}
+          UPDATE_FTP_USER: ${{ secrets.UPDATE_FTP_USER }}
+          UPDATE_FTP_PASSWORD: ${{ secrets.UPDATE_FTP_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          PUBLISH: ${{ github.event_name == 'push' || github.ref_name == github.event.repository.default_branch }}
+        run: |
+          missing=()
+          for v in UPDATE_FEED_URL UPDATER_PUBLIC_KEY TAURI_SIGNING_PRIVATE_KEY UPDATE_FTP_HOST UPDATE_FTP_USER UPDATE_FTP_PASSWORD; do
+            if [[ -n "${!v}" ]]; then echo "ok       $v"; else echo "missing  $v"; missing+=("$v"); fi
+          done
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::warning::Updates are not set up yet. Missing: ${missing[*]}. The app is built without the update function."
+          fi
+          [[ -n "$APPLE_CERTIFICATE" ]] || echo "::notice::No Apple certificate: the app is not signed. Updates work all the same."
+          [[ "$PUBLISH" == "true" ]] || echo "::notice::Started from a branch that is not the default branch: files are built and kept as an artifact, nothing is published."
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -125,7 +145,8 @@ jobs:
             SIG="$(cat "$B"/macos/*.app.tar.gz.sig)"
             URL="${UPDATE_FEED_URL%/}/$PKG"
             jq -n --arg v "$VERSION" --arg sig "$SIG" --arg url "$URL" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-              '{version: $v, pub_date: $date, platforms: {"darwin-aarch64": {signature: $sig, url: $url}, "darwin-x86_64": {signature: $sig, url: $url}}}' \
+              --arg notes "ProjectPlaner $VERSION${CODENAME:+ „$CODENAME“}" \
+              '{version: $v, notes: $notes, pub_date: $date, platforms: {"darwin-aarch64": {signature: $sig, url: $url}, "darwin-x86_64": {signature: $sig, url: $url}}}' \
               > releases/latest.json
           fi
           ls -l releases
@@ -136,14 +157,14 @@ jobs:
           path: releases
 
       - name: GitHub release
-        if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v$VERSION" "releases/ProjectPlaner_${VERSION}.dmg" --title "ProjectPlaner $VERSION${CODENAME:+ „$CODENAME“}" --generate-notes --target "$GITHUB_SHA"
 
       # Packages first, the version list last, so an app never sees a list that points to a file not yet there.
       - name: Upload to the update storage
-        if: (github.event_name == 'push' || github.ref == 'refs/heads/main') && env.WITH_UPDATER == '1'
+        if: (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch) && env.WITH_UPDATER == '1'
         env:
           FTP_HOST: ${{ secrets.UPDATE_FTP_HOST }}
           FTP_USER: ${{ secrets.UPDATE_FTP_USER }}

@@ -63,14 +63,18 @@ tests/        Tests des Rechenkerns (npm test)
 
 ## Release und Updates
 
-Der Workflow „Release“ baut die App, legt ein GitHub-Release an und lädt die neue Version per FTPS in den Update-Speicher, wie bei PlanLayer. Installierte Apps fragen dort beim Start nach und bieten in der Statusleiste „Update … installieren und neu starten“ an.
+Der Workflow „Release“ baut die App, legt ein GitHub-Release an und lädt die neue Version per FTPS in den Update-Speicher, wie bei PlanLayer. Installierte Apps fragen dort beim Start und danach alle vier Stunden nach. Eine neue Version wird im Hintergrund geladen und installiert; sie läuft ab dem nächsten Start, oder sofort über „jetzt neu starten“ in der Statusleiste. Unter „Datei → Updates“ lässt sich von Hand suchen und das automatische Installieren abschalten.
+
+Testbuilds aus dem Workflow „Build“ haben keine Update-Adresse und aktualisieren sich nicht. Wer Updates bekommen will, installiert einmal eine Version aus dem Workflow „Release“.
 
 Einmal einrichten (Settings → Secrets and variables → Actions):
 
-1. Schlüsselpaar für Updates erzeugen: `npm run tauri signer generate`. Den öffentlichen Schlüssel als Variable `UPDATER_PUBLIC_KEY`, den privaten als Secret `TAURI_SIGNING_PRIVATE_KEY` eintragen (mit Passwort zusätzlich `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
+1. Schlüsselpaar für Updates erzeugen, auf dem eigenen Rechner: `npx @tauri-apps/cli signer generate -w ~/.tauri/projectplaner.key`. Den Inhalt von `projectplaner.key.pub` als Variable `UPDATER_PUBLIC_KEY`, den Inhalt von `projectplaner.key` als Secret `TAURI_SIGNING_PRIVATE_KEY` eintragen (mit Passwort zusätzlich `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Den privaten Schlüssel aufbewahren: Geht er verloren, nehmen installierte Apps keine Updates mehr an und müssen einmal von Hand neu installiert werden.
 2. Variable `UPDATE_FEED_URL`: die öffentliche Adresse des Ordners im Update-Speicher, mit `/projectplaner` am Ende.
-3. Secrets `UPDATE_FTP_HOST`, `UPDATE_FTP_USER`, `UPDATE_FTP_PASSWORD`; optional Variable `UPDATE_FTP_DIR`, falls der Ordner nicht `projectplaner` heißen soll.
-4. Für eine signierte und notarisierte App die Secrets `APPLE_CERTIFICATE` (Developer-ID-Zertifikat als .p12, Base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (app-spezifisches Passwort) und `APPLE_TEAM_ID`.
+3. Secrets `UPDATE_FTP_HOST`, `UPDATE_FTP_USER`, `UPDATE_FTP_PASSWORD` – dieselben Werte wie im PlanLayer-Repo; optional Variable `UPDATE_FTP_DIR`, falls der Ordner nicht `projectplaner` heißen soll.
+4. Für eine signierte und notarisierte App die Secrets `APPLE_CERTIFICATE` (Developer-ID-Zertifikat als .p12, Base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (app-spezifisches Passwort) und `APPLE_TEAM_ID`. Updates funktionieren auch ohne.
+
+Der Schritt „Settings“ am Anfang jedes Release-Laufs zeigt, welche dieser Einstellungen fehlen.
 
 Noch offen für die signierte App: Die mitgelieferte Java-Laufzeit muss für die Notarisierung mitsigniert werden; das ist erst mit dem Zertifikat prüfbar.
 
