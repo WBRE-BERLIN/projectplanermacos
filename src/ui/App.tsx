@@ -218,7 +218,10 @@ function Ribbon() {
             </Group>
             <Group title="Mehrere Projekte">
               <Stack>
-                <Btn icon="import" label="Projekt einfügen" title="Eine andere Datei als Sammelvorgang mit ihren Vorgängen vor der markierten Zeile einfügen (als Kopie)" onClick={actions.insertProject} />
+                <Btn icon="import" label="Teilprojekt einfügen" title="Eine andere Datei als verknüpftes Teilprojekt einfügen: Der Plan merkt sich die Datei und liest sie mit „Teilprojekte aktualisieren“ neu. Verknüpfungen zwischen den Teilprojekten und dem übrigen Plan bleiben dabei erhalten." onClick={() => actions.insertProject(true)} />
+                <Btn icon="refresh" label="Teilprojekte aktualisieren" title="Die Dateien der verknüpften Teilprojekte neu lesen (das markierte oder alle). Änderungen, die hier an deren Vorgängen gemacht wurden, gehen dabei verloren." onClick={actions.refreshSubprojects} />
+                <Btn icon="copy" label="Als Kopie einfügen" title="Eine andere Datei als Sammelvorgang mit ihren Vorgängen einfügen, ohne Verbindung zur Datei" onClick={() => actions.insertProject(false)} />
+                <Btn icon="unlink" label="Teilprojekt lösen" title="Das markierte Teilprojekt in gewöhnliche Vorgänge umwandeln; die Datei wird nicht mehr gelesen" onClick={actions.detachSubproject} />
                 <Btn icon="copy" label="Projekte vergleichen" title="Änderungsbericht zwischen diesem Plan und einer anderen Datei" onClick={actions.compareFile} />
               </Stack>
             </Group>

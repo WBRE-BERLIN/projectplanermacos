@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  BAUSTEINE, GEWAEHRLEISTUNG, PLANLAUF_SCHRITTE, VERFAHREN, addYears, fristen, gewaehrleistung, insertBaustein, planlieferliste, taktplan,
+  BAUSTEINE, FRISTEN_STAND, GEWAEHRLEISTUNG, VOB_B_FRISTEN, PLANLAUF_SCHRITTE, VERFAHREN, addYears, fristen, gewaehrleistung, insertBaustein, planlieferliste, taktplan,
   vergabeSchritte, vergabeplan,
 } from '../core/bau';
 import { getCal } from '../core/calendar';
@@ -144,8 +144,15 @@ export function VergabeDialog({ onClose }: Props) {
         </Field>
       </div>
       <p className="hint bau-note">
-        Grundlage: {v.grundlage}. Die Fristen sind Mindestfristen nach unserem Stand; bitte gegen den aktuellen Rechtsstand prüfen und bei Bedarf anpassen.
+        Grundlage: {v.grundlage}. Gesetzliche Mindestfristen lassen sich verlängern, aber nicht unterschreiten; alle übrigen Dauern sind Richtwerte. Stand {FRISTEN_STAND}, ohne Gewähr.
       </p>
+      <ul className="hint bau-note">
+        {steps.filter((x) => x.hinweis).map((x) => (
+          <li key={x.key}>
+            {x.name}: {x.hinweis}
+          </li>
+        ))}
+      </ul>
       <div className="bau-cols">
         <PickTable picks={picks} change={change} />
         <StepTable steps={steps} change={(i, days) => setDauern({ ...dauern, [steps[i].key]: days })} />
@@ -328,7 +335,7 @@ export function FristenDialog({ onClose }: Props) {
             <tr key={r.key}>
               <td>
                 {r.name}
-                <span className="unit"> {r.art === 'mindest' ? '(mindestens)' : '(höchstens)'}</span>
+                <span className="unit"> {r.art === 'mindest' ? '(mindestens)' : r.art === 'hoechst' ? '(höchstens)' : '(Richtwert)'}</span>
               </td>
               <td>{fmt(r.von)}</td>
               <td>
@@ -343,7 +350,7 @@ export function FristenDialog({ onClose }: Props) {
         </tbody>
       </table>
       <p className="hint bau-note">
-        Mindestfristen – bitte gegen den aktuellen Rechtsstand prüfen. Grundlage: {v.grundlage}. Die Frist beginnt am Tag nach dem Ereignis; fällt das Ende auf einen Samstag,
+        Stand {FRISTEN_STAND}, ohne Gewähr; verglichen mit VgV, GWB und VOB/A 2019. Grundlage: {v.grundlage}. Als Richtwert bezeichnete Fristen sind kein Gesetzeswert. Die Frist beginnt am Tag nach dem Ereignis; fällt das Ende auf einen Samstag,
         Sonntag oder Feiertag ({p.calendar.bundesland || 'kein Bundesland gewählt'}), endet sie am nächsten Werktag. Die Tage lassen sich in der Tabelle überschreiben.
       </p>
     </Modal>
@@ -376,8 +383,8 @@ export function GewaehrleistungDialog({ onClose }: Props) {
         </Field>
         <Field label="Verjährungsfrist für Mängelansprüche">
           <select value={[GEWAEHRLEISTUNG.VOB, GEWAEHRLEISTUNG.BGB].includes(jahre as 4 | 5) ? jahre : 'x'} onChange={(e) => e.target.value !== 'x' && setJahre(+e.target.value)}>
-            <option value={GEWAEHRLEISTUNG.VOB}>4 Jahre – VOB/B § 13 Abs. 4 (Bauwerke)</option>
-            <option value={GEWAEHRLEISTUNG.BGB}>5 Jahre – BGB § 634a (Bauwerke)</option>
+            <option value={GEWAEHRLEISTUNG.VOB}>4 Jahre – VOB/B § 13 Abs. 4 Nr. 1 (Bauwerke)</option>
+            <option value={GEWAEHRLEISTUNG.BGB}>5 Jahre – BGB § 634a Abs. 1 Nr. 2 (Bauwerke)</option>
             <option value="x">eigene Frist</option>
           </select>
         </Field>
@@ -388,7 +395,17 @@ export function GewaehrleistungDialog({ onClose }: Props) {
           <input disabled value={fmt(addYears(abnahme, jahre))} />
         </Field>
       </div>
-      <p className="hint bau-note">Vertraglich vereinbarte Fristen gehen vor; bitte je Gewerk mit dem Vertrag abgleichen.</p>
+      <p className="hint bau-note">
+        Vertraglich vereinbarte Fristen gehen vor; bitte je Gewerk mit dem Vertrag abgleichen. Die Frist beginnt mit der Abnahme. Die Mängelbeseitigung ist mit 20 Arbeitstagen als
+        Richtwert angesetzt. Stand {FRISTEN_STAND}, ohne Gewähr.
+      </p>
+      <ul className="hint bau-note">
+        {VOB_B_FRISTEN.map((x) => (
+          <li key={x.quelle}>
+            {x.text} ({x.quelle})
+          </li>
+        ))}
+      </ul>
       <div className="bau-chips">
         {p.gewerke.map((g) => (
           <label key={g.name} className="bau-check">

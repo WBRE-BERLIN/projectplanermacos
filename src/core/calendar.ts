@@ -100,8 +100,14 @@ export class Cal {
   /** For each calendar day: index of the first working day on or after it. */
   private readonly next: Int32Array;
   private readonly names = new Map<number, string>();
+  /** Working hours of every working day, as minutes of the day. */
+  readonly shifts: [number, number][];
+  /** Working minutes of one day. */
+  readonly perDay: number;
 
   constructor(def: CalendarDef) {
+    this.shifts = cleanHours(def.hours);
+    this.perDay = this.shifts.reduce((a, [f, t]) => a + t - f, 0);
     const end = day(END_YEAR, 12, 31);
     const n = end - this.base + 1;
     this.work = new Uint8Array(n);
@@ -198,10 +204,97 @@ export class Cal {
     return this.atOrAfter(b) - this.atOrAfter(a);
   }
 
+  // ---- minutes: a moment is day * 1440 + minute of the day; durations are working minutes ----
+
+  /** Clock time the working day begins and ends. */
+  get dayStart(): number {
+    return this.shifts[0][0];
+  }
+  get dayEnd(): number {
+    return this.shifts[this.shifts.length - 1][1];
+  }
+
+  /** Working minutes that lie before moment `m`. */
+  wm(m: number): number {
+    const d = Math.floor(m / 1440);
+    const idx = this.atOrAfter(d) * this.perDay;
+    if (!this.isWorking(d) || d < this.base) return idx;
+    const c = m - d * 1440;
+    let done = 0;
+    for (const [f, t] of this.shifts) done += Math.min(Math.max(c - f, 0), t - f);
+    return idx + done;
+  }
+
+  /** The moment working minute `w` begins. */
+  private startAt(w: number): number {
+    const k = Math.floor(w / this.perDay);
+    let r = w - k * this.perDay;
+    for (const [f, t] of this.shifts) {
+      if (r < t - f) return this.dayOf(k) * 1440 + f + r;
+      r -= t - f;
+    }
+    return this.dayOf(k) * 1440 + this.dayStart;
+  }
+
+  /** The moment `w` working minutes are over. */
+  private endAt(w: number): number {
+    if (w <= 0) return this.startAt(0);
+    const k = Math.ceil(w / this.perDay) - 1;
+    let r = w - k * this.perDay;
+    for (const [f, t] of this.shifts) {
+      if (r <= t - f) return this.dayOf(k) * 1440 + f + r;
+      r -= t - f;
+    }
+    return this.dayOf(k) * 1440 + this.dayEnd;
+  }
+
+  /** First working moment at or after `m`. */
+  mFwd(m: number): number {
+    return this.startAt(this.wm(m));
+  }
+
+  /** End of `n` working minutes that begin at or after `m`. */
+  mAdd(m: number, n: number): number {
+    return n <= 0 ? m : this.endAt(this.wm(m) + n);
+  }
+
+  /** Moment from which `n` working minutes end at or before `m`. */
+  mSub(m: number, n: number): number {
+    return n <= 0 ? m : this.startAt(this.wm(m) - n);
+  }
+
+  /** `m` as an end: the last working moment at or before it. */
+  mEnd(m: number): number {
+    return this.endAt(this.wm(m));
+  }
+
+  /** Working minutes from `a` to `b`; negative when `b` lies before `a`. */
+  mSpan(a: number, b: number): number {
+    return this.wm(b) - this.wm(a);
+  }
+
   /** Working days between two dates, both inclusive. */
   workdaysBetween(from: number, to: number): number {
     return Math.max(0, this.endAtOrBefore(to) - this.atOrAfter(from));
   }
+}
+
+/** 08:00–12:00 and 13:00–17:00, as in MS Project. */
+export const DEFAULT_HOURS: [number, number][] = [[480, 720], [780, 1020]];
+
+/** Working hours in order, without overlaps; the default when nothing usable is given. */
+export function cleanHours(hours?: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  let last = 0;
+  for (const [f, t] of [...(hours ?? [])].sort((a, b) => a[0] - b[0])) {
+    const from = Math.max(last, Math.min(1440, Math.round(f) || 0));
+    const to = Math.min(1440, Math.round(t) || 0);
+    if (to > from) {
+      out.push([from, to]);
+      last = to;
+    }
+  }
+  return out.length ? out : DEFAULT_HOURS;
 }
 
 const cache = new Map<string, Cal>();
@@ -218,7 +311,7 @@ export function getCal(def: CalendarDef): Cal {
 }
 
 /** Every day counts: the calendar of tasks with a continuous ("fortlaufende") duration. */
-export const ALL_DAYS: CalendarDef = { workWeek: [true, true, true, true, true, true, true], bundesland: '', exceptions: [] };
+export const ALL_DAYS: CalendarDef = { workWeek: [true, true, true, true, true, true, true], bundesland: '', exceptions: [], hours: [[0, 1440]] };
 
 /** The calendar a task is planned in: all days for a continuous duration, its own calendar, or the project's. */
 export function taskCal(p: { calendar: CalendarDef; calendars?: { id: string; def: CalendarDef }[] }, t: { elapsed?: boolean; calendar?: string; summary?: boolean }): Cal {

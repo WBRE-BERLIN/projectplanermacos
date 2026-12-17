@@ -15,7 +15,7 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 | M0 | Moabit | Grundgerüst | Pläne anlegen, rechnen, als Gantt und in Bahnen sehen, mit MS Project austauschen | ✅ |
 | M1 | Wedding | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ✅ |
 | M2 | Kreuzberg | Drucken und PDF | Ein Plan lässt sich an Bauherr und Firmen herausgeben | ✅ |
-| M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ (offen: Stunden und Minuten) |
+| M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ (offen: Unterbrechungen im XML, Arbeitszeit je Wochentag, Nachweis an echten Plänen) |
 | M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ✅ |
 | M5 | Britz | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ✅ |
 | M6 | Schöneberg | Ansichten und Formatierung | Alle gängigen Ansichten, Balken und Zeitskala frei gestaltbar | ◐ |
@@ -136,16 +136,16 @@ Bekannte Grenzen von M2:
 Ziel: In jedem Fall dieselben Termine wie MS Project.
 
 **Zeit**
-- ☐ Rechnen in Stunden und Minuten statt ganzen Tagen; Uhrzeiten an Anfang und Ende
-- ◐ Dauereinheiten Tage, Wochen, Monate und fortlaufende Dauer (`3ft`, `2fw`, z. B. Trocknungszeit über das Wochenende); offen: Minuten und Stunden
+- ✅ Rechnen in Stunden und Minuten; Uhrzeiten an Anfang und Ende (einblendbar in den Projektinformationen), Anfang mit Uhrzeit eingeben (`14.12.26 13:00`)
+- ✅ Dauereinheiten Minuten, Stunden, Tage, Wochen, Monate (`30min`, `4h`, `5t`, `2w`, `1mo`) und fortlaufende Dauer (`3ft`, `12fh`, z. B. Trocknungszeit über das Wochenende); die Einheit bleibt wie eingegeben
 - ✅ Geschätzte Dauer (`5t?`)
-- ✅ Zeitabstand in Prozent und als fortlaufende Zeit
+- ✅ Zeitabstand in Prozent, in Stunden (`3EA+4h`) und als fortlaufende Zeit
 
 **Kalender**
-- ◐ Dialog „Arbeitszeit ändern“: Arbeitstage je Wochentag, Ausnahmen, jährlich wiederkehrende Ausnahmen; offen: Uhrzeiten je Tag
+- ◐ Dialog „Arbeitszeit ändern“: Arbeitstage je Wochentag, Arbeitszeit mit Pause je Kalender, Ausnahmen, jährlich wiederkehrende Ausnahmen; offen: unterschiedliche Arbeitszeiten je Wochentag (z. B. freitags kürzer)
 - ✅ Mehrere Basiskalender (5-Tage-Woche, 6-Tage-Woche, 4-Tage-Woche, Durchlaufbetrieb)
 - ◐ Vorgangskalender; Ressourcenkalender kommen mit den Ressourcen in M8
-- ◐ Betriebsferien, Winterpause, Winterbaupause und Brückentage als fertige Kalenderbausteine (eigen); offen: Schulferien (dafür fehlt eine verlässliche Datenquelle)
+- ✅ Schulferien aller 16 Bundesländer (2026 bis Sommer 2030, Quelle OpenHolidays API, Stand 17.12.2026), Betriebsferien, Winterpause, Winterbaupause und Brückentage als fertige Kalenderbausteine (eigen)
 
 **Berechnung**
 - ✅ Rückwärtsrechnung ab Projektende
@@ -160,11 +160,11 @@ Ziel: In jedem Fall dieselben Termine wie MS Project.
 **Austausch mit MS Project**
 - ☐ Unterbrochene Vorgänge aus mpp/XML lesen und ins XML schreiben (das XML-Format von MS Project kennt die Unterbrechung nur über Zuweisungen)
 - ◐ Eigene Felder auf die benutzerdefinierten Felder von MS Project abbilden (Text, Zahl, Datum, Kennzeichen) – gebaut, gegen ein echtes MS Project noch nicht geprüft
-- ✅ Fortlaufende und geschätzte Dauer, Zeitabstände in Prozent, Statusdatum, Rechenrichtung im XML
+- ✅ Fortlaufende und geschätzte Dauer, Dauereinheiten, Uhrzeiten, Arbeitszeiten des Kalenders, Zeitabstände in Prozent, Statusdatum, Rechenrichtung im XML
 
 **Mehrere Projekte**
-- ◐ Projekt einfügen: Der andere Plan kommt als Kopie unter einen Sammelvorgang; offen: verknüpftes Teilprojekt, das sich mit der Quelldatei ändert
-- ☐ Verknüpfungen zwischen Projekten
+- ✅ Teilprojekt einfügen (Masterprojekt): Der Plan merkt sich die Datei; „Teilprojekte aktualisieren“ liest sie neu. Daneben weiterhin „Als Kopie einfügen“ und „Teilprojekt lösen“
+- ◐ Verknüpfungen zwischen Projekten: im Masterprojekt zwischen den Teilprojekten und zum übrigen Plan, sie bleiben beim Aktualisieren erhalten; offen: externe Vorgänger in der einzelnen Projektdatei
 
 🏁 **Meilenstein M3 „Dahlem“:** Zehn echte WBRE-Pläne aus MS Project ergeben nach dem Import bei jedem Vorgang dieselben Termine. – Noch nicht nachgewiesen; dafür braucht es die Pläne und ein MS Project zum Gegenprüfen.
 
@@ -179,7 +179,7 @@ Ziel: Pläne fortschreiben und Abweichungen belegen.
 - ✅ Tatsächliches Ende, verbleibende Dauer, tatsächliche Dauer
 - ✅ Statusdatum; „Projekt aktualisieren“ bis zum Statusdatum
 - ✅ Nicht erledigte Arbeit hinter das Statusdatum verschieben
-- ◐ Fortschrittslinie im Diagramm (am Bildschirm; im Druck noch nicht)
+- ✅ Fortschrittslinie und Statuslinie im Diagramm und im Gantt-Druck
 - ✅ „Wie geplant aktualisieren“
 
 **Terminstände (eigen, ersetzt die Basispläne)**
@@ -220,7 +220,7 @@ Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt
 
 **Vergabe und Planung**
 - ✅ Vergabeterminplan: je Gewerk LV, Veröffentlichung, Angebotsfrist, Wertung, Zuschlag, Vorlauf bis Baubeginn
-- ◐ Fristenrechner für VOB/A und VgV – die hinterlegten Fristen und Paragraphen sind noch nicht gegen den aktuellen Gesetzesstand geprüft; alle Werte lassen sich im Dialog überschreiben
+- ✅ Fristenrechner für VOB/A und VgV – Fristen im Dezember 2026 gegen VgV §§ 15–17, GWB § 134, VOB/A § 10 und §§ 10a–10c EU geprüft (VOB/A in der Fassung 2019; die Ausgabe 2026 ist nicht Paragraph für Paragraph gegengelesen). Richtwerte sind als solche gekennzeichnet, der Stand steht im Dialog, ohne Gewähr
 - ✅ Planlieferliste: Planlauf mit Prüf- und Freigabefristen, rückwärts vom Baubeginn je Gewerk
 
 **Bauablauf**
@@ -229,7 +229,7 @@ Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt
 - ✅ Weg-Zeit-Diagramm
 - ✅ Vorschau der nächsten 3, 6 oder 12 Wochen für die Baubesprechung
 - ✅ Trocknungs- und Aushärtezeiten als fortlaufende Zeit
-- ◐ Abnahmen, Mängelfristen und Gewährleistungsfristen – Fristen wie beim Fristenrechner noch ungeprüft
+- ✅ Abnahmen, Mängelfristen und Gewährleistungsfristen – geprüft gegen VOB/B §§ 12, 13 und BGB § 634a
 
 **Geld**
 - ✅ Zahlungsplan und Mittelabfluss aus dem Terminplan (Kosten je Vorgang, gleichmäßig über die Dauer verteilt)
@@ -238,10 +238,14 @@ Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt
 
 **Bekannte Grenzen von M3 bis M5**
 - Alles ist im Browser und mit automatischen Tests geprüft, auf einem Mac noch nicht ausprobiert.
-- Gerechnet wird in ganzen Tagen.
+- Ein Kalender hat eine Arbeitszeit für alle seine Arbeitstage. „1 Tag“ ist ein Arbeitstag des Kalenders, in dem der Vorgang läuft; MS Project rechnet einen Tag dagegen immer mit den Stunden je Tag des Projekts. Bei Kalendern mit gleicher Stundenzahl ist das dasselbe.
+- Zeitabstände in Stunden werden mit acht Stunden je Tag umgerechnet.
+- Fortlaufende Dauern beginnen jetzt wie in MS Project zur Uhrzeit des Vorgängerendes (z. B. Dienstag 17:00) und nicht mehr am Folgetag. Ältere Pläne mit fortlaufenden Vorgängen zeigen deren Anfang deshalb einen Tag früher; die Nachfolger bleiben, wo sie waren.
+- Die Zeitskala reicht bis zum Tag; Stunden sieht man an der Balkenlänge und in den Spalten, nicht auf einer Stundenskala. Im Druck sind Balken tagesgenau.
+- In der Desktop-App werden Teilprojekte über den gespeicherten Dateipfad neu gelesen; im Browser muss die Datei erneut ausgewählt werden. Änderungen an den Vorgängen eines Teilprojekts im Masterplan gehen beim Aktualisieren verloren.
 - Vergabe-, Planlauf- und Taktgenerator legen Vorgänge mit festen Terminen an („Anfang nicht früher als“) und können den Projektanfang vorziehen.
-- Der Mittelabfluss zählt Beträge an Sammelvorgängen mit und beachtet Unterbrechungen nicht.
-- Fortschrittslinie und das Zeichen § für Vertragstermine fehlen im Druck.
+- Fortschrittslinie und § gibt es im Gantt-Druck, im Bahnen-Druck nicht.
+- Schulferien: einzelne Länder führen bewegliche Ferientage nicht; in Mecklenburg-Vorpommern sind nur die allgemeinbildenden Schulen, in Schleswig-Holstein nicht die Inseln und Halligen enthalten.
 
 ---
 

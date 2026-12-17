@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BAUSTEINE, GEWAEHRLEISTUNG, SEGMENT_VORLAGEN, VERFAHREN, ahoTemplate, fristEnde, fristen, gewaehrleistung, insertBaustein,
+  BAUSTEINE, GEWAEHRLEISTUNG, SEGMENT_VORLAGEN, VERFAHREN, ahoTemplate, fristEnde, fristen, vergabeSchritte, gewaehrleistung, insertBaustein,
   mieterausbauTemplate, planlieferliste, sanierungTemplate, taktplan, vergabeplan,
 } from '../src/core/bau';
 import { getCal } from '../src/core/calendar';
@@ -58,6 +58,23 @@ describe('M5: Bau', () => {
     expect(p.nextId).toBe(p.tasks.length + 1);
   });
 
+  it('never goes below a statutory minimum and names usual values', () => {
+    const below = vergabeSchritte('vob-oeffentlich');
+    expect(below.find((x) => x.key === 'angebot')).toMatchObject({ days: 21, min: 10 });
+    expect(below.find((x) => x.key === 'angebot')!.hinweis).toContain('üblich');
+    expect(vergabeSchritte('vob-oeffentlich', { dauern: { angebot: 5 } }).find((x) => x.key === 'angebot')!.days).toBe(10);
+    expect(vergabeSchritte('vob-oeffentlich', { dauern: { angebot: 14 } }).find((x) => x.key === 'angebot')!.days).toBe(14);
+    const eu = vergabeSchritte('eu-nichtoffen', { elektronisch: true, dauern: { angebot: 3, teilnahme: 3, wartefrist: 3, wertung: 2 } });
+    expect(['teilnahme', 'angebot', 'wartefrist', 'wertung'].map((k) => eu.find((x) => x.key === k)!.days)).toEqual([15, 10, 10, 2]);
+    expect(vergabeSchritte('vgv-offen').find((x) => x.key === 'wartefrist')!.days).toBe(15);
+    for (const v of VERFAHREN) {
+      const a = vergabeSchritte(v.id).find((x) => x.key === 'angebot')!;
+      expect(a.days).toBeGreaterThanOrEqual(v.angebot.tage);
+      expect(v.bindefrist.art).not.toBe('mindest');
+    }
+    expect(VERFAHREN.find((v) => v.id === 'vob-freihaendig')!.angebot.art).toBe('richtwert');
+  });
+
   it('plans the drawing run backwards', () => {
     const p = planlieferliste(hoaiTemplate(), { items: [{ gewerk: 'Rohbau', baubeginn: day(2028, 3, 1) }] });
     const ms = p.tasks.find((t) => t.name === 'Pläne freigegeben Rohbau')!;
@@ -107,7 +124,8 @@ describe('M5: Bau', () => {
     expect(project.tasks[3]).toMatchObject({ name: 'Haus A Estrich', summary: true, level: base.tasks[3].level });
     expect(project.tasks[6]).toMatchObject({ name: 'Trocknungszeit', elapsed: true, duration: 28 });
     expect(project.tasks[6].preds).toEqual([{ pred: ids[2], type: 'FS', lag: 0 }]);
-    expect(project.tasks[6].finish - project.tasks[6].start).toBe(27);
+    // 28 times 24 hours from the evening the screed is laid
+    expect(project.tasks[6].finish - project.tasks[6].start).toBe(28);
     // the plan around it keeps its links
     expect(project.tasks.length).toBe(base.tasks.length + ids.length);
     expect(project.tasks.filter((t) => !ids.includes(t.id)).map((t) => t.preds)).toEqual(base.tasks.map((t) => t.preds));

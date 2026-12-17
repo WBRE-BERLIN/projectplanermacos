@@ -93,13 +93,14 @@ export function PrintDialog() {
       },
       base: compare ? (t: Task) => compareMap.get(t.id) : undefined,
       groups: s.view === 'lanes' ? buildGroups(p, app.laneGroup, px, app.filter, custom, new Set(app.hiddenLanes)) : [],
+      progressLine: s.view !== 'lanes' && app.progressLine,
       legend,
     });
     const first = layoutPrint(input(app.zoom));
     if (s.view !== 'lanes' || first.error) return first;
     // lanes are packed for the scale of the paper, which is only known after a first pass
     return layoutPrint(input(Math.max(0.3, first.dayMm / (0.2646 * (s.fontPt / 9.75)))));
-  }, [p, s, cal, compare, app.filter, app.group, app.sort, app.projectSummary, app.colFilters, app.customFilters, app.columns, app.colorBy, app.showCritical, app.laneGroup, app.zoom, app.fileName]);
+  }, [p, s, cal, compare, app.filter, app.group, app.sort, app.projectSummary, app.colFilters, app.customFilters, app.columns, app.colorBy, app.showCritical, app.laneGroup, app.zoom, app.fileName, app.progressLine, app.hiddenLanes]);
 
   const pages = result.pages;
   const current = pages[Math.min(pageNo, pages.length - 1)];

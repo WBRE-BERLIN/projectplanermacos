@@ -1,5 +1,6 @@
 import { customField, customText, parseCustom, setCustom } from '../core/custom';
-import { fmt, fmtDuration, fmtLong, parseDate, parseDuration, parseDurationEx } from '../core/dates';
+import { taskCal } from '../core/calendar';
+import { fmt, fmtDateTime, fmtDuration, fmtLong, parseDate, parseDateTime, parseDuration, parseDurationEx } from '../core/dates';
 import { formatPreds, formatSuccs, parsePreds, setActual, setDuration, setFinish, setPercent, setStart, updateTask } from '../core/ops';
 import { pauseDays, stoerDays } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
@@ -68,7 +69,10 @@ export const FIELDS: Record<string, Field> = {
 export const VERTRAG_DE = { termin: 'Vertragstermin', strafe: 'Vertragsstrafe' } as const;
 export const euro = (n: number | undefined) => (n === undefined ? '' : `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })} €`);
 /** Working days already done, from the progress. */
-export const actualDuration = (t: Task) => Math.round((t.duration * t.percent) / 100);
+export const actualDuration = (t: Task) => Math.round(t.duration * t.percent) / 100;
+/** The duration as the task shows it: in its own unit, hours counted in its own calendar. */
+export const durText = (p: Project, t: Task) =>
+  fmtDuration(t.duration, !t.summary && !!t.elapsed, !t.summary && !!t.estimated, t.summary ? undefined : t.durUnit, taskCal(p, t).perDay);
 
 const cols = (...keys: string[]): ColState[] => keys.map((key) => ({ key, width: FIELDS[key].width }));
 
@@ -84,12 +88,12 @@ export const TABLES: [string, ColState[]][] = [
   ['Einschränkungen', cols('name', 'duration', 'constraint', 'constraintDate', 'deadline', 'start', 'finish')],
 ];
 
-export const days = (n: number | undefined) => (n === undefined ? '' : `${n} t`);
+export const days = (n: number | undefined) => (n === undefined ? '' : `${String(n).replace('.', ',')} t`);
 
 export function display(t: Task, key: string, p: Project): string {
   switch (key) {
     case 'name': return t.name;
-    case 'duration': return fmtDuration(t.duration, !t.summary && !!t.elapsed, !t.summary && !!t.estimated);
+    case 'duration': return durText(p, t);
     case 'startSlack': return days(t.startSlack);
     case 'finishSlack': return days(t.finishSlack);
     case 'drivers': return (t.drivers ?? []).map((id) => p.tasks.findIndex((x) => x.id === id) + 1).filter(Boolean).join(';');
@@ -106,8 +110,8 @@ export function display(t: Task, key: string, p: Project): string {
     case 'cost': return euro(t.cost);
     case 'kg': return p.gewerke.find((g) => g.name === t.gewerk)?.kg ?? '';
     case 'firma': return p.gewerke.find((g) => g.name === t.gewerk)?.firma ?? '';
-    case 'start': return fmt(t.start);
-    case 'finish': return fmt(t.finish);
+    case 'start': return p.showTime ? fmtDateTime(t.start, t.startTime) : fmt(t.start);
+    case 'finish': return p.showTime ? fmtDateTime(t.finish, t.finishTime) : fmt(t.finish);
     case 'preds': return formatPreds(t, p.tasks);
     case 'succs': return formatSuccs(t, p.tasks);
     case 'resources': return t.resources;
@@ -125,7 +129,7 @@ export function display(t: Task, key: string, p: Project): string {
     case 'lateStart': return fmt(t.lateStart);
     case 'lateFinish': return fmt(t.lateFinish);
     case 'constraint': return t.summary ? '' : CONSTRAINT_DE[t.constraint];
-    case 'constraintDate': return t.summary || t.constraint === 'ASAP' || t.constraint === 'ALAP' ? '' : fmt(t.constraintDate);
+    case 'constraintDate': return t.summary || t.constraint === 'ASAP' || t.constraint === 'ALAP' ? '' : fmtDateTime(t.constraintDate, t.constraintTime);
     case 'deadline': return fmt(t.deadline);
     case 'notes': return t.notes;
     case 'link': return t.link ?? '';
@@ -161,10 +165,13 @@ export function commitCell(p: Project, id: number, key: string, raw: string): Pr
       return updateTask(p, id, { name: text });
     case 'duration': {
       if (t.summary) return 'Die Dauer eines Sammelvorgangs ergibt sich aus seinen Teilvorgängen.';
-      const d = parseDurationEx(text);
-      if (!d) return 'Dauer nicht lesbar. Beispiele: 5t, 2w, 1mo, 3ft (fortlaufend), 5t? (geschätzt), 0 für einen Meilenstein.';
+      const d = parseDurationEx(text, taskCal(p, t).perDay);
+      if (!d) return 'Dauer nicht lesbar. Beispiele: 5t, 2w, 1mo, 4h, 30min, 3ft (fortlaufend), 5t? (geschätzt), 0 für einen Meilenstein.';
       const next = setDuration(p, id, d.days);
-      return !!t.elapsed === d.elapsed && !!t.estimated === d.estimated ? next : updateTask(next, id, { elapsed: d.elapsed || undefined, estimated: d.estimated || undefined });
+      const unit = d.unit === 'd' ? undefined : d.unit;
+      return !!t.elapsed === d.elapsed && !!t.estimated === d.estimated && t.durUnit === unit
+        ? next
+        : updateTask(next, id, { elapsed: d.elapsed || undefined, estimated: d.estimated || undefined, durUnit: unit });
     }
     case 'actualStart':
     case 'actualFinish': {
@@ -208,9 +215,9 @@ export function commitCell(p: Project, id: number, key: string, raw: string): Pr
     case 'start':
     case 'finish': {
       if (t.summary) return 'Die Termine eines Sammelvorgangs ergeben sich aus seinen Teilvorgängen.';
-      const d = parseDate(text);
-      if (d === undefined) return 'Datum nicht lesbar. Beispiel: 14.12.2026';
-      return key === 'start' ? setStart(p, id, d) : setFinish(p, id, d);
+      const d = parseDateTime(text);
+      if (d === undefined) return 'Datum nicht lesbar. Beispiele: 14.12.2026 oder 14.12.2026 13:00';
+      return key === 'start' ? setStart(p, id, d.day, d.time) : setFinish(p, id, d.day, d.time);
     }
     case 'deadline': {
       if (text === '') return updateTask(p, id, { deadline: undefined });

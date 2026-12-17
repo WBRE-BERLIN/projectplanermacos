@@ -1,7 +1,7 @@
 import { getCal, taskCal } from './calendar';
 import type { Cal } from './calendar';
 import { today, ymd } from './dates';
-import { leafDuration, parents, projectFinish, schedule, validSplits } from './scheduler';
+import { leafDuration, parents, projectFinish, schedule, validSplits, workParts } from './scheduler';
 import type { Project, Split, Stoerung, Task } from './types';
 
 // ---------- comparing two states of a plan ----------
@@ -169,7 +169,11 @@ export interface Cashflow {
   byGewerk: { gewerk: string; amount: number }[];
 }
 
-/** Spreads every task's amount evenly over its working days and adds it up per month. */
+/**
+ * Spreads every task's amount evenly over its working days and adds it up per month.
+ * An amount at a summary task counts only when none of the tasks below it carries one, so nothing is counted twice;
+ * the days of an interruption get no money.
+ */
 export function cashflow(p: Project): Cashflow {
   const perMonth = new Map<number, number>(); // y * 12 + (m - 1)
   const perGewerk = new Map<string, number>();
@@ -178,17 +182,22 @@ export function cashflow(p: Project): Cashflow {
     const { y, m } = ymd(d);
     perMonth.set(y * 12 + m - 1, (perMonth.get(y * 12 + m - 1) ?? 0) + amount);
   };
-  for (const t of p.tasks) {
+  const has = (t: Task) => (t.cost ?? 0) > 0 && !t.inactive;
+  p.tasks.forEach((t, i) => {
     const cost = t.cost ?? 0;
-    if (!(cost > 0) || t.inactive) continue;
+    if (!has(t)) return;
+    if (t.summary) {
+      for (let k = i + 1; k < p.tasks.length && p.tasks[k].level > t.level; k++) if (has(p.tasks[k])) return;
+    }
     total += cost;
     perGewerk.set(t.gewerk ?? '', (perGewerk.get(t.gewerk ?? '') ?? 0) + cost);
     const c = taskCal(p, t);
     const days: number[] = [];
-    for (let d = t.start; d <= t.finish; d++) if (c.isWorking(d)) days.push(d);
+    const parts = t.summary ? [{ start: t.start, finish: t.finish }] : workParts(t, c);
+    for (const part of parts) for (let d = part.start; d <= part.finish; d++) if (c.isWorking(d)) days.push(d);
     if (!days.length) pay(t.finish, cost);
     else for (const d of days) pay(d, cost / days.length);
-  }
+  });
   const keys = [...perMonth.keys()].sort((a, b) => a - b);
   const months: Cashflow['months'] = [];
   let cumulative = 0;

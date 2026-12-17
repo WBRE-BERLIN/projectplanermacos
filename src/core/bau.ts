@@ -360,8 +360,8 @@ export interface Frist {
   elektronisch?: number;
   /** In case of urgency. */
   dringlich?: number;
-  /** 'mindest' = may not be shorter, 'hoechst' = should not be longer. */
-  art: 'mindest' | 'hoechst';
+  /** 'mindest' = may not be shorter, 'hoechst' = should not be longer, 'richtwert' = usual value, not fixed by law. */
+  art: 'mindest' | 'hoechst' | 'richtwert';
   quelle: string;
 }
 
@@ -377,35 +377,42 @@ export interface Verfahren {
   wartefrist?: Frist;
 }
 
-const WARTE: Frist = { name: 'Wartefrist vor Zuschlag', tage: 15, elektronisch: 10, art: 'mindest', quelle: '§ 134 Abs. 2 GWB' };
-const BINDE_VOB: Frist = { name: 'Bindefrist', tage: 30, art: 'hoechst', quelle: '§ 10 Abs. 4 VOB/A' };
-const BINDE_EU: Frist = { name: 'Bindefrist', tage: 60, art: 'hoechst', quelle: '§ 10a EU Abs. 8 VOB/A' };
+/** When the periods below were last compared with the published texts (VgV, GWB, BGB, VOB/A 2019, VOB/B 2016). */
+export const FRISTEN_STAND = 'Dezember 2026';
+
+/** Usual period for tenders below the EU threshold; the legal minimum of § 10 Abs. 1 VOB/A is 10 calendar days. */
+export const ANGEBOT_UEBLICH_UNTERSCHWELLE = 21;
+
+const WARTE: Frist = { name: 'Wartefrist vor Zuschlag', tage: 15, elektronisch: 10, art: 'mindest', quelle: '§ 134 Abs. 2 GWB: 15 Kalendertage, bei elektronischer Information oder Fax 10; ab dem Tag nach Absendung' };
+const BINDE_VOB: Frist = { name: 'Bindefrist', tage: 30, art: 'hoechst', quelle: '§ 10 Abs. 4 VOB/A: mehr als 30 Kalendertage nur in begründeten Fällen' };
+const BINDE_EU: Frist = { name: 'Bindefrist', tage: 60, art: 'richtwert', quelle: '§ 10a EU Abs. 8, § 10b EU Abs. 8 VOB/A: regelmäßig 60 Kalendertage' }
+const BINDE_VGV: Frist = { name: 'Bindefrist', tage: 60, art: 'richtwert', quelle: 'in der VgV nicht festgelegt; üblicher Wert' };
 
 export const VERFAHREN: Verfahren[] = [
-  { id: 'vob-oeffentlich', name: 'VOB/A – Öffentliche Ausschreibung', grundlage: '§ 3 Nr. 1, § 10 VOB/A', eu: false, angebot: { name: 'Angebotsfrist', tage: 10, art: 'mindest', quelle: '§ 10 Abs. 1 VOB/A' }, bindefrist: BINDE_VOB },
-  { id: 'vob-beschraenkt', name: 'VOB/A – Beschränkte Ausschreibung', grundlage: '§ 3 Nr. 2, § 10 VOB/A', eu: false, angebot: { name: 'Angebotsfrist', tage: 10, art: 'mindest', quelle: '§ 10 Abs. 1 VOB/A' }, bindefrist: BINDE_VOB },
-  { id: 'vob-freihaendig', name: 'VOB/A – Freihändige Vergabe', grundlage: '§ 3 Nr. 3, § 10 VOB/A', eu: false, angebot: { name: 'Angebotsfrist', tage: 10, art: 'mindest', quelle: '§ 10 Abs. 1 VOB/A (entsprechend)' }, bindefrist: BINDE_VOB },
-  { id: 'eu-offen', name: 'VOB/A-EU – Offenes Verfahren', grundlage: '§ 3 EU Nr. 1, § 10a EU VOB/A', eu: true, angebot: { name: 'Angebotsfrist', tage: 35, elektronisch: 30, dringlich: 15, art: 'mindest', quelle: '§ 10a EU Abs. 1, 3, 4 VOB/A' }, bindefrist: BINDE_EU, wartefrist: WARTE },
+  { id: 'vob-oeffentlich', name: 'VOB/A – Öffentliche Ausschreibung', grundlage: '§ 3 Nr. 1, § 10 VOB/A', eu: false, angebot: { name: 'Angebotsfrist', tage: 10, art: 'mindest', quelle: '§ 10 Abs. 1 VOB/A: auch bei Dringlichkeit nicht unter 10 Kalendertagen' }, bindefrist: BINDE_VOB },
+  { id: 'vob-beschraenkt', name: 'VOB/A – Beschränkte Ausschreibung', grundlage: '§ 3 Nr. 2, § 10 VOB/A', eu: false, angebot: { name: 'Angebotsfrist', tage: 10, art: 'mindest', quelle: '§ 10 Abs. 1 VOB/A: auch bei Dringlichkeit nicht unter 10 Kalendertagen' }, bindefrist: BINDE_VOB },
+  { id: 'vob-freihaendig', name: 'VOB/A – Freihändige Vergabe', grundlage: '§ 3 Nr. 3, § 10 VOB/A', eu: false, angebot: { name: 'Angebotsfrist', tage: 10, art: 'richtwert', quelle: 'Richtwert; § 10 Abs. 6 VOB/A verweist für die Freihändige Vergabe nur auf die Bindefrist (Abs. 4, 5)' }, bindefrist: BINDE_VOB },
+  { id: 'eu-offen', name: 'VOB/A-EU – Offenes Verfahren', grundlage: '§ 3 EU Nr. 1, § 10a EU VOB/A', eu: true, angebot: { name: 'Angebotsfrist', tage: 35, elektronisch: 30, dringlich: 15, art: 'mindest', quelle: '§ 10a EU Abs. 1, 3, 4 VOB/A; mit Vorinformation 15 Kalendertage (Abs. 2)' }, bindefrist: BINDE_EU, wartefrist: WARTE },
   {
     id: 'eu-nichtoffen', name: 'VOB/A-EU – Nicht offenes Verfahren', grundlage: '§ 3 EU Nr. 2, § 10b EU VOB/A', eu: true,
     teilnahme: { name: 'Teilnahmefrist', tage: 30, dringlich: 15, art: 'mindest', quelle: '§ 10b EU Abs. 1, 5 VOB/A' },
-    angebot: { name: 'Angebotsfrist', tage: 30, elektronisch: 25, dringlich: 10, art: 'mindest', quelle: '§ 10b EU Abs. 2, 4, 5 VOB/A' }, bindefrist: BINDE_EU, wartefrist: WARTE,
+    angebot: { name: 'Angebotsfrist', tage: 30, elektronisch: 25, dringlich: 10, art: 'mindest', quelle: '§ 10b EU Abs. 2, 4, 5 VOB/A; mit Vorinformation 10 Kalendertage (Abs. 3)' }, bindefrist: BINDE_EU, wartefrist: WARTE,
   },
   {
     id: 'eu-verhandlung', name: 'VOB/A-EU – Verhandlungsverfahren mit Teilnahmewettbewerb', grundlage: '§ 3 EU Nr. 3, § 10c EU VOB/A', eu: true,
-    teilnahme: { name: 'Teilnahmefrist', tage: 30, dringlich: 15, art: 'mindest', quelle: '§ 10c EU i. V. m. § 10b EU VOB/A' },
-    angebot: { name: 'Frist für Erstangebote', tage: 30, elektronisch: 25, dringlich: 10, art: 'mindest', quelle: '§ 10c EU i. V. m. § 10b EU VOB/A' }, bindefrist: BINDE_EU, wartefrist: WARTE,
+    teilnahme: { name: 'Teilnahmefrist', tage: 30, dringlich: 15, art: 'mindest', quelle: '§ 10c EU Abs. 1 i. V. m. § 10b EU Abs. 1, 5 VOB/A' },
+    angebot: { name: 'Frist für Erstangebote', tage: 30, elektronisch: 25, dringlich: 10, art: 'mindest', quelle: '§ 10c EU Abs. 1 i. V. m. § 10b EU Abs. 2, 4, 5 VOB/A' }, bindefrist: BINDE_EU, wartefrist: WARTE,
   },
-  { id: 'vgv-offen', name: 'VgV – Offenes Verfahren', grundlage: '§ 15 VgV', eu: true, angebot: { name: 'Angebotsfrist', tage: 35, elektronisch: 30, dringlich: 15, art: 'mindest', quelle: '§ 15 Abs. 2–4 VgV' }, bindefrist: { name: 'Bindefrist', tage: 60, art: 'hoechst', quelle: 'in der VgV nicht festgelegt; üblicher Wert' }, wartefrist: WARTE },
+  { id: 'vgv-offen', name: 'VgV – Offenes Verfahren', grundlage: '§ 15 VgV', eu: true, angebot: { name: 'Angebotsfrist', tage: 35, elektronisch: 30, dringlich: 15, art: 'mindest', quelle: '§ 15 Abs. 2–4 VgV' }, bindefrist: BINDE_VGV, wartefrist: WARTE },
   {
     id: 'vgv-nichtoffen', name: 'VgV – Nicht offenes Verfahren', grundlage: '§ 16 VgV', eu: true,
     teilnahme: { name: 'Teilnahmefrist', tage: 30, dringlich: 15, art: 'mindest', quelle: '§ 16 Abs. 2, 3 VgV' },
-    angebot: { name: 'Angebotsfrist', tage: 30, elektronisch: 25, dringlich: 10, art: 'mindest', quelle: '§ 16 Abs. 5, 7, 8 VgV' }, bindefrist: { name: 'Bindefrist', tage: 60, art: 'hoechst', quelle: 'in der VgV nicht festgelegt; üblicher Wert' }, wartefrist: WARTE,
+    angebot: { name: 'Angebotsfrist', tage: 30, elektronisch: 25, dringlich: 10, art: 'mindest', quelle: '§ 16 Abs. 5, 7, 8 VgV; einvernehmlich festgelegt auch kürzer (Abs. 6)' }, bindefrist: BINDE_VGV, wartefrist: WARTE,
   },
   {
     id: 'vgv-verhandlung', name: 'VgV – Verhandlungsverfahren mit Teilnahmewettbewerb', grundlage: '§ 17 VgV', eu: true,
     teilnahme: { name: 'Teilnahmefrist', tage: 30, dringlich: 15, art: 'mindest', quelle: '§ 17 Abs. 2, 3 VgV' },
-    angebot: { name: 'Frist für Erstangebote', tage: 30, elektronisch: 25, dringlich: 10, art: 'mindest', quelle: '§ 17 Abs. 6, 8, 9 VgV' }, bindefrist: { name: 'Bindefrist', tage: 60, art: 'hoechst', quelle: 'in der VgV nicht festgelegt; üblicher Wert' }, wartefrist: WARTE,
+    angebot: { name: 'Frist für Erstangebote', tage: 30, elektronisch: 25, dringlich: 10, art: 'mindest', quelle: '§ 17 Abs. 6, 8, 9 VgV; einvernehmlich festgelegt auch kürzer (Abs. 7)' }, bindefrist: BINDE_VGV, wartefrist: WARTE,
   },
 ];
 
@@ -523,7 +530,14 @@ export interface VergabeSchritt {
   days: number;
   elapsed?: boolean;
   lph: number;
+  /** Lower limit set by law, in calendar days; the generator never goes below it. */
+  min?: number;
+  /** Where the default comes from. */
+  hinweis?: string;
 }
+
+/** The shortest a statutory minimum period can be under any option. */
+const fristMin = (f: Frist) => (f.art === 'mindest' ? Math.min(f.tage, f.elektronisch ?? f.tage, f.dringlich ?? f.tage) : 0);
 
 export function vergabeSchritte(verfahrenId: string, opts: { elektronisch?: boolean; dringlich?: boolean; dauern?: Record<string, number> } = {}): VergabeSchritt[] {
   const v = VERFAHREN.find((x) => x.id === verfahrenId) ?? VERFAHREN[0];
@@ -533,19 +547,23 @@ export function vergabeSchritte(verfahrenId: string, opts: { elektronisch?: bool
     { key: 'veroeff', name: v.eu ? 'Veröffentlichung (Bekanntmachung)' : 'Veröffentlichung / Versand der Unterlagen', days: 1, lph: 7 },
   ];
   if (v.teilnahme) {
-    steps.push({ key: 'teilnahme', name: v.teilnahme.name, days: fristTage(v.teilnahme, opts), elapsed: true, lph: 7 });
+    steps.push({ key: 'teilnahme', name: v.teilnahme.name, days: fristTage(v.teilnahme, opts), elapsed: true, lph: 7, min: fristMin(v.teilnahme), hinweis: `Mindestfrist, ${v.teilnahme.quelle}` });
     steps.push({ key: 'auswahl', name: 'Auswahl der Bewerber, Aufforderung zur Angebotsabgabe', days: 5, lph: 7 });
   }
   steps.push(
-    { key: 'angebot', name: v.angebot.name, days: Math.max(fristTage(v.angebot, opts), v.eu ? 0 : 21), elapsed: true, lph: 7 },
+    {
+      key: 'angebot', name: v.angebot.name, elapsed: true, lph: 7, min: fristMin(v.angebot),
+      days: v.eu ? fristTage(v.angebot, opts) : Math.max(fristTage(v.angebot, opts), ANGEBOT_UEBLICH_UNTERSCHWELLE),
+      hinweis: v.eu ? `Mindestfrist, ${v.angebot.quelle}` : `üblich ${ANGEBOT_UEBLICH_UNTERSCHWELLE} Kalendertage (kein Gesetzeswert)${v.angebot.art === 'mindest' ? `; Minimum ${v.angebot.tage}, ${v.angebot.quelle}` : ''}`,
+    },
     { key: 'submission', name: 'Submission', days: 0, lph: 7 },
     { key: 'wertung', name: 'Prüfung und Wertung', days: 10, lph: 7 },
     { key: 'vorschlag', name: 'Vergabevorschlag', days: 3, lph: 7 },
     { key: 'freigabe', name: 'Freigabe Bauherr', days: 5, lph: 7 },
   );
-  if (v.wartefrist) steps.push({ key: 'wartefrist', name: 'Informations- und Wartefrist', days: fristTage(v.wartefrist, { elektronisch: opts.elektronisch }), elapsed: true, lph: 7 });
+  if (v.wartefrist) steps.push({ key: 'wartefrist', name: 'Informations- und Wartefrist', days: fristTage(v.wartefrist, { elektronisch: opts.elektronisch }), elapsed: true, lph: 7, min: fristTage(v.wartefrist, { elektronisch: opts.elektronisch }), hinweis: `Mindestfrist, ${v.wartefrist.quelle}` });
   steps.push({ key: 'zuschlag', name: 'Zuschlag', days: 0, lph: 7 }, { key: 'vorlauf', name: 'Vorlauf / Arbeitsvorbereitung', days: 20, lph: 7 });
-  return steps.map((s) => ({ ...s, days: Math.max(0, Math.round(opts.dauern?.[s.key] ?? s.days)) }));
+  return steps.map((s) => ({ ...s, days: Math.max(s.min ?? 0, Math.round(opts.dauern?.[s.key] ?? s.days)) }));
 }
 
 /** Appends a summary "Vergabe" with one award chain per trade, each ending at its start of construction. */
@@ -622,8 +640,17 @@ export function taktplan(p: Project, o: { bereiche: string[]; zug: { gewerk: str
   return added.length && next.bereiche ? { ...next, bereiche: [...next.bereiche, ...added] } : next;
 }
 
-/** Limitation periods for defects, in years. */
+/** Limitation periods for defects of buildings, in years: § 13 Abs. 4 Nr. 1 VOB/B and § 634a Abs. 1 Nr. 2 BGB. */
 export const GEWAEHRLEISTUNG = { VOB: 4, BGB: 5 } as const;
+
+/** Further periods of the VOB/B, for the hints in the dialog. */
+export const VOB_B_FRISTEN: { text: string; quelle: string }[] = [
+  { text: 'Bauwerke 4 Jahre; andere Werke an einer Sache und vom Feuer berührte Teile von Feuerungsanlagen 2 Jahre; feuerberührte Teile industrieller Feuerungsanlagen 1 Jahr', quelle: '§ 13 Abs. 4 Nr. 1 VOB/B' },
+  { text: 'Maschinelle und elektrotechnische Anlagen ohne Wartungsvertrag mit dem Auftragnehmer: 2 Jahre', quelle: '§ 13 Abs. 4 Nr. 2 VOB/B' },
+  { text: 'Nach schriftlicher Mängelrüge 2 Jahre ab Zugang, nach Abnahme der Mängelbeseitigung 2 Jahre für diese Leistung – jeweils nicht vor Ablauf der Regelfrist', quelle: '§ 13 Abs. 5 Nr. 1 VOB/B' },
+  { text: 'Abnahme binnen 12 Werktagen nach Verlangen; ohne Verlangen gilt die Leistung 12 Werktage nach schriftlicher Fertigstellungsmitteilung oder 6 Werktage nach Beginn der Benutzung als abgenommen', quelle: '§ 12 Abs. 1, Abs. 5 VOB/B' },
+  { text: 'Planungs- und Überwachungsleistungen für Bauwerke: 5 Jahre ab Abnahme', quelle: '§ 634a Abs. 1 Nr. 2, Abs. 2 BGB' },
+];
 
 /** The same day `years` later; 29 February becomes 28 February. */
 export function addYears(d: number, years: number): number {

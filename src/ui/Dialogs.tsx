@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { BUNDESLAENDER, getCal, holidays } from '../core/calendar';
+import { BUNDESLAENDER, getCal, holidays, taskCal } from '../core/calendar';
 import { day, fmt, fromIso, toIso, today, ymd } from '../core/dates';
 import { LIGHTS } from '../core/custom';
 import { SEGMENT_VORLAGEN } from '../core/bau';
 import { addRecurring, addTerminstand, deleteTerminstand, draftFrom, restoreTerminstand, setLink, updateTerminstand } from '../core/ops';
 import { projectFinish, schedule } from '../core/scheduler';
-import type { ConstraintType, CustomValue, LinkType, Rolle, Segment, Stoerung, Task } from '../core/types';
+import type { ConstraintType, CustomValue, DurUnit, LinkType, Rolle, Segment, Stoerung, Task } from '../core/types';
 import { CONSTRAINT_DE, LINK_DE, LPH_NAMES, ROLLEN } from '../core/types';
-import { apply, getState, load, set, useApp } from '../store';
+import { apply, getState, load, set, setColumns, useApp } from '../store';
 
 export function Modal({ title, children, onClose, footer, wide }: { title: string; children: React.ReactNode; onClose: () => void; footer: React.ReactNode; wide?: boolean }) {
   return (
@@ -81,7 +81,7 @@ function LinkTable({ title, rows, onChange, names, own }: { title: string; rows:
               ))}
             </select>
             <span className="lag">
-              <input type="number" aria-label="Zeitabstand" value={r.lag} onChange={(e) => up(i, { lag: Math.round(+e.target.value) || 0 })} />
+              <input type="number" step="any" aria-label="Zeitabstand" title="Tage; Stunden als Bruchteil, z. B. 0,5 für einen halben Tag" value={r.lag} onChange={(e) => up(i, { lag: Math.round((+e.target.value || 0) * 1000) / 1000 })} />
               <select aria-label="Einheit des Zeitabstands" value={r.unit ?? ''} onChange={(e) => up(i, { unit: (e.target.value || undefined) as LinkRow['unit'] })}>
                 <option value="">Arbeitstage</option>
                 <option value="e">fortlaufende Tage</option>
@@ -123,6 +123,10 @@ export function TaskDialog({ id }: { id: number }) {
   const up = (patch: Partial<Task>) => setT({ ...t, ...patch });
   const segs = t.segments ?? [];
   const segTotal = segs.reduce((s, x) => s + x.duration, 0);
+  // the duration is kept in days; the dialog shows it in the unit of the task
+  const durPer = t.elapsed ? 1440 : taskCal(p, { ...t, summary: false }).perDay;
+  const durUnit: DurUnit = (original.summary ? undefined : t.durUnit) ?? 'd';
+  const durFactor = durUnit === 'min' ? 1 / durPer : durUnit === 'h' ? 60 / durPer : durUnit === 'w' ? (t.elapsed ? 7 : 5) : durUnit === 'mo' ? (t.elapsed ? 30 : 20) : 1;
   const setSeg = (i: number, patch: Partial<Segment>) => up({ segments: segs.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
   const hasDate = t.constraint !== 'ASAP' && t.constraint !== 'ALAP';
   const stoer = (t.stoerungen ?? []).filter((x) => x.text.trim() || x.days > 0);
@@ -183,6 +187,9 @@ export function TaskDialog({ id }: { id: number }) {
           stoerungen: stoer.length ? stoer : undefined,
           constraint: t.constraint,
           constraintDate: hasDate ? t.constraintDate : undefined,
+          // a clock time belongs to the date it was typed with
+          constraintTime: hasDate && t.constraint === original.constraint && t.constraintDate === original.constraintDate ? original.constraintTime : undefined,
+          durUnit: t.durUnit,
           deadline: t.deadline,
           resources: t.resources,
           notes: t.notes,
@@ -243,8 +250,25 @@ export function TaskDialog({ id }: { id: number }) {
           <Field label="Name" span={4}>
             <input autoFocus value={t.name} onChange={(e) => up({ name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && ok()} />
           </Field>
-          <Field label={t.elapsed ? 'Dauer (Kalendertage)' : 'Dauer (Arbeitstage)'}>
-            <input type="number" min={0} disabled={original.summary || segs.length > 0} value={segs.length ? segTotal : t.duration} onChange={(e) => up({ duration: Math.max(0, Math.round(+e.target.value) || 0) })} />
+          <Field label={t.elapsed ? 'Dauer (fortlaufend)' : 'Dauer (Arbeitszeit)'}>
+            <span className="dur-input">
+              <input
+                type="number"
+                min={0}
+                step="any"
+                aria-label="Dauer"
+                disabled={original.summary || segs.length > 0}
+                value={Math.round(((segs.length ? segTotal : t.duration) / durFactor) * 100) / 100}
+                onChange={(e) => up({ duration: Math.max(0, Math.round((+e.target.value || 0) * durFactor * durPer) / durPer) })}
+              />
+              <select aria-label="Einheit der Dauer" disabled={original.summary} value={durUnit} onChange={(e) => up({ durUnit: e.target.value === 'd' ? undefined : (e.target.value as DurUnit) })}>
+                <option value="min">Minuten</option>
+                <option value="h">Stunden</option>
+                <option value="d">Tage</option>
+                <option value="w">Wochen</option>
+                <option value="mo">Monate</option>
+              </select>
+            </span>
           </Field>
           <Field label="% abgeschlossen">
             <input type="number" min={0} max={100} disabled={original.summary} value={t.percent} onChange={(e) => up({ percent: Math.min(100, Math.max(0, Math.round(+e.target.value) || 0)) })} />
@@ -520,10 +544,16 @@ export function ProjectDialog() {
   const [criticalSlack, setCriticalSlack] = useState(p.criticalSlack ?? 0);
   const [multiCritical, setMultiCritical] = useState(!!p.multiCritical);
   const [calcOff, setCalcOff] = useState(!!p.calcOff);
+  const [showTime, setShowTime] = useState(!!p.showTime);
   const close = () => set({ dialog: null });
   const year = ymd(start).y;
   const list = holidays(year, land);
-  const ok = () =>
+  const ok = () => {
+    // dates with a clock time need wider columns
+    if (showTime && !p.showTime) setColumns(app.columns.map((c) => ((c.key === 'start' || c.key === 'finish') && c.width < 150 ? { ...c, width: 150 } : c)));
+    applyProject();
+  };
+  const applyProject = () =>
     apply(
       (proj) => {
         const workWeek = [...proj.calendar.workWeek];
@@ -539,6 +569,7 @@ export function ProjectDialog() {
           criticalSlack: criticalSlack || undefined,
           multiCritical: multiCritical || undefined,
           calcOff: calcOff || undefined,
+          showTime: showTime || undefined,
         });
       },
       { dialog: null },
@@ -583,6 +614,9 @@ export function ProjectDialog() {
         </Field>
         <label className="check" title="Jede Kette von Vorgängen bekommt ihren eigenen kritischen Weg, auch wenn sie vor dem Projektende aufhört">
           <input type="checkbox" checked={multiCritical} onChange={(e) => setMultiCritical(e.target.checked)} /> Mehrere kritische Wege berechnen
+        </label>
+        <label className="check" title="Anfang und Ende zeigen die Uhrzeit, z. B. „Mo 14.12.26 08:00“. Dauern lassen sich immer in Stunden und Minuten eingeben (4h, 30min).">
+          <input type="checkbox" checked={showTime} onChange={(e) => setShowTime(e.target.checked)} /> Uhrzeiten bei Anfang und Ende anzeigen
         </label>
         <label className="check" title="Vorgänge bleiben, wo sie sind, bis „Jetzt berechnen“ (F9) gewählt wird">
           <input type="checkbox" checked={calcOff} onChange={(e) => setCalcOff(e.target.checked)} /> Automatische Berechnung aus
@@ -759,7 +793,7 @@ export function LinkDialog({ pred, succ }: { pred: number; succ: number }) {
           </select>
         </Field>
         <Field label="Zeitabstand (Arbeitstage, negativ = Überlappung)">
-          <input type="number" value={lag} onChange={(e) => setLag(Math.round(+e.target.value) || 0)} />
+          <input type="number" step="any" value={lag} onChange={(e) => setLag(Math.round((+e.target.value || 0) * 1000) / 1000)} />
         </Field>
       </div>
     </Modal>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { linkPath } from './GanttView';
-import { getCal } from '../core/calendar';
+import { getCal, taskCal } from '../core/calendar';
 import { fmt, fmtDuration } from '../core/dates';
 import { setDurationByFinish, setStart, updateTask } from '../core/ops';
 import { parents } from '../core/scheduler';
@@ -234,7 +234,7 @@ export function LaneView() {
                   const crit = app.showCritical && t.critical;
                   const dragging = drag?.id === t.id && drag.mode !== 'link' ? drag : null;
                   const color = crit ? '#d64545' : taskColor(t, p, app.colorBy);
-                  const tip = `${t.name}\n${fmt(t.start)} – ${fmt(t.finish)} · ${fmtDuration(t.duration, !!t.elapsed, !!t.estimated)}${t.segments?.length ? `\nSegmente: ${t.segments.map((s) => `${s.name} (${s.duration}t)`).join(', ')}` : ''}`;
+                  const tip = `${t.name}\n${fmt(t.start)} – ${fmt(t.finish)} · ${fmtDuration(t.duration, !!t.elapsed, !!t.estimated, t.durUnit, taskCal(p, t).perDay)}${t.segments?.length ? `\nSegmente: ${t.segments.map((s) => `${s.name} (${s.duration}t)`).join(', ')}` : ''}`;
                   const open = () => set({ dialog: { type: 'task', id: t.id } });
                   const menu = (e: React.MouseEvent) => {
                     e.preventDefault();

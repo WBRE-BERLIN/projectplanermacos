@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { easter, getCal, holidays } from '../src/core/calendar';
-import { day, fmt, isoWeek, parseDate, parseDuration, parseDurationEx } from '../src/core/dates';
+import { day, fmt, fmtDateTime, fmtDuration, isoWeek, parseDate, parseDateTime, parseDuration, parseDurationEx } from '../src/core/dates';
 import { exportMspdi, importMspdi } from '../src/core/mspdi';
 import {
-  addLink, addTerminstand, asTemplate, blankTask, deleteTasks, deserialize, formatPreds, indent, insertProject, linkTasks, moveTask, setActual,
+  addLink, addTerminstand, asTemplate, blankTask, deleteTasks, deserialize, detachSubproject, formatPreds, refreshSubproject, indent, insertProject, linkTasks, moveTask, setActual,
   newProject, parsePreds, restoreTerminstand, serialize, setStart, updateTask, visibleRows,
 } from '../src/core/ops';
 import { schedule } from '../src/core/scheduler';
@@ -378,8 +378,9 @@ describe('M3: calculation', () => {
     ], day(2027, 3, 1));
     const t = schedule(p).tasks;
     expect(d(t[0])).toEqual(['Mo 01.03.27', 'Di 02.03.27']);
-    // ten calendar days from Wednesday, weekend and holiday included
-    expect(d(t[1])).toEqual(['Mi 03.03.27', 'Fr 12.03.27']);
+    // ten times 24 hours from Tuesday 17:00, weekend and holiday included, as in MS Project
+    expect(d(t[1])).toEqual(['Di 02.03.27', 'Fr 12.03.27']);
+    expect([t[1].startTime, t[1].finishTime]).toEqual([1020, 1020]);
     expect(fmt(t[2].start)).toBe('Mo 15.03.27');
     // five calendar days after Tuesday evening is Sunday evening; Monday 8 March is a holiday
     expect(fmt(t[3].start)).toBe('Di 09.03.27');
@@ -390,9 +391,9 @@ describe('M3: calculation', () => {
       { pred: 2, type: 'SS', lag: 50, unit: '%' },
       { pred: 1, type: 'FS', lag: -2, unit: 'e' },
     ]);
-    expect(parseDurationEx('3 fTage?')).toEqual({ days: 3, elapsed: true, estimated: true });
-    expect(parseDurationEx('2fw')).toEqual({ days: 14, elapsed: true, estimated: false });
-    expect(parseDurationEx('2w')).toEqual({ days: 10, elapsed: false, estimated: false });
+    expect(parseDurationEx('3 fTage?')).toEqual({ days: 3, elapsed: true, estimated: true, unit: 'd' });
+    expect(parseDurationEx('2fw')).toEqual({ days: 14, elapsed: true, estimated: false, unit: 'w' });
+    expect(parseDurationEx('2w')).toEqual({ days: 10, elapsed: false, estimated: false, unit: 'w' });
   });
   it('plans a task in its own calendar', () => {
     let p = proj([
@@ -526,5 +527,111 @@ describe('M3–M5: plans in plans, templates, progress', () => {
     const r = importTable([['Vorgangsname', 'Dauer'], ['Trocknung', '10 fTage?'], ['Belag', '3 Tage']], 'x');
     expect([r.project.tasks[0].elapsed, r.project.tasks[0].estimated, r.project.tasks[0].duration]).toEqual([true, true, 10]);
     expect([r.project.tasks[1].elapsed, r.project.tasks[1].duration]).toEqual([undefined, 3]);
+  });
+});
+
+describe('hours and minutes', () => {
+  const at = (t: { start: number; startTime?: number; finish: number; finishTime?: number }) => `${fmtDateTime(t.start, t.startTime)} – ${fmtDateTime(t.finish, t.finishTime)}`;
+  it('reads and writes durations in hours and minutes', () => {
+    expect(parseDurationEx('4h')).toEqual({ days: 0.5, elapsed: false, estimated: false, unit: 'h' });
+    expect(parseDurationEx('4 Std?')).toMatchObject({ days: 0.5, estimated: true, unit: 'h' });
+    expect(parseDurationEx('30min')).toMatchObject({ days: 30 / 480, unit: 'min' });
+    expect(parseDurationEx('12fh')).toMatchObject({ days: 0.5, elapsed: true, unit: 'h' });
+    // ten-hour days: four hours are 0.4 of a day
+    expect(parseDurationEx('4h', 600)!.days).toBeCloseTo(0.4);
+    expect(fmtDuration(0.5)).toBe('4 Std');
+    expect(fmtDuration(30 / 480, false, false, 'min')).toBe('30 Min');
+    expect(fmtDuration(1.5)).toBe('1,5 Tage');
+    expect(fmtDuration(10, false, false, 'w')).toBe('2 Wochen');
+    expect(fmtDuration(0.5, true, true)).toBe('12 fStd?');
+    expect(parseDateTime('14.12.26 13:30')).toEqual({ day: day(2026, 12, 14), time: 810 });
+    expect(parseDateTime('14.12.26')).toEqual({ day: day(2026, 12, 14) });
+  });
+  it('plans to the minute, across the lunch break and the night', () => {
+    const p = proj([
+      { name: 'A', duration: 0.5 },
+      { name: 'B', duration: 0.75, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+      { name: 'C', duration: 1, preds: [{ pred: 2, type: 'FS', lag: 0.25 }] },
+      { name: 'M', duration: 0, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+      { name: 'D', duration: 2, constraint: 'SNET', constraintDate: day(2027, 3, 3), constraintTime: 780 },
+    ], day(2027, 3, 1));
+    const t = p.tasks;
+    expect(at(t[0])).toBe('Mo 01.03.27 08:00 – Mo 01.03.27 12:00');
+    // six hours: four on Monday afternoon, two on Tuesday morning
+    expect(at(t[1])).toBe('Mo 01.03.27 13:00 – Di 02.03.27 10:00');
+    // two hours later, one whole working day
+    expect(at(t[2])).toBe('Di 02.03.27 13:00 – Mi 03.03.27 12:00');
+    expect(at(t[3])).toBe('Mo 01.03.27 12:00 – Mo 01.03.27 12:00');
+    expect(at(t[4])).toBe('Mi 03.03.27 13:00 – Fr 05.03.27 12:00');
+    expect(formatPreds(t[2], t)).toBe('2EA+2Std');
+    expect(parsePreds('2EA+2h', t)).toEqual([{ pred: 2, type: 'FS', lag: 0.25 }]);
+    // whole days look as they always did
+    const w = proj([{ name: 'A', duration: 5 }], day(2027, 3, 1)).tasks[0];
+    expect(at(w)).toBe('Mo 01.03.27 08:00 – Fr 05.03.27 17:00');
+    expect(w.slack).toBe(0);
+  });
+  it('counts a day in the hours of its calendar', () => {
+    // early shift from 6 to 14 without a break, in a calendar of its own
+    let p = proj([{ name: 'A', duration: 1.5 }, { name: 'B', duration: 1, preds: [{ pred: 1, type: 'FS', lag: 0 }] }], day(2027, 3, 1));
+    p = schedule({ ...p, calendars: [{ id: 'f', name: 'Frühschicht', def: { ...p.calendar, hours: [[360, 840]] } }], tasks: p.tasks.map((t) => (t.id === 1 ? { ...t, calendar: 'f' } : t)) });
+    // the project begins at 8; twelve hours of work end on Tuesday at noon
+    expect(at(p.tasks[0])).toBe('Mo 01.03.27 08:00 – Di 02.03.27 12:00');
+    // the successor works to the project calendar and starts after its lunch break
+    expect(at(p.tasks[1])).toBe('Di 02.03.27 13:00 – Mi 03.03.27 12:00');
+  });
+  it('keeps hours in the MS Project file', () => {
+    let p = proj([
+      { name: 'A', duration: 240 / 510, durUnit: 'h' },
+      { name: 'B', duration: 90 / 510, durUnit: 'min', preds: [{ pred: 1, type: 'FS', lag: 0.25 }] },
+      { name: 'C', duration: 0.5, elapsed: true, durUnit: 'h', preds: [{ pred: 2, type: 'FS', lag: 0 }] },
+    ], day(2027, 3, 1));
+    p = schedule({ ...p, calendar: { ...p.calendar, hours: [[420, 720], [750, 960]] } });
+    const xml = exportMspdi(p);
+    expect(xml).toContain('<Duration>PT4H0M0S</Duration>');
+    expect(xml).toContain('<FromTime>07:00:00</FromTime><ToTime>12:00:00</ToTime>');
+    const back = importMspdi(xml);
+    expect(back.calendar.hours).toEqual([[420, 720], [750, 960]]);
+    expect(back.tasks.map((t) => [t.durUnit, t.elapsed])).toEqual([['h', undefined], ['min', undefined], ['h', true]]);
+    back.tasks.forEach((t, i) => {
+      expect(t.duration).toBeCloseTo(p.tasks[i].duration);
+      expect(at(t)).toBe(at(p.tasks[i]));
+    });
+    expect(back.tasks[1].preds[0].lag).toBeCloseTo(0.25);
+    expect(back.warnings ?? []).toEqual([]);
+  });
+});
+
+describe('linked subprojects', () => {
+  it('reads an inserted plan again and keeps the links around it', () => {
+    const main = proj([{ name: 'Start', duration: 2 }, { name: 'Ende', duration: 1 }], day(2027, 3, 1));
+    const sub = proj([{ name: 'A', duration: 3 }, { name: 'B', duration: 2, preds: [{ pred: 1, type: 'FS', lag: 0 }] }], day(2027, 3, 1));
+    let p = insertProject(main, 1, sub, 'Rohbau', { name: 'rohbau.wbplan', path: '/x/rohbau.wbplan' }).project;
+    const [head, a, b] = p.tasks.slice(1, 4);
+    expect(head.sub).toMatchObject({ name: 'rohbau.wbplan', path: '/x/rohbau.wbplan' });
+    expect([a.subId, b.subId]).toEqual([1, 2]);
+    // links between the master plan and the inserted plan, in both directions
+    p = updateTask(p, a.id, { constraint: 'ASAP', constraintDate: undefined, preds: [{ pred: 1, type: 'FS', lag: 0 }] });
+    p = updateTask(p, 2, { preds: [{ pred: b.id, type: 'FS', lag: 0 }] });
+    expect(fmt(p.tasks.find((t) => t.id === 2)!.start)).toBe('Do 11.03.27');
+    // the file changes: B takes longer, C is new, and A is unchanged
+    const changed = proj([
+      { name: 'A', duration: 3 },
+      { name: 'B lang', duration: 4, preds: [{ pred: 1, type: 'FS', lag: 0 }] },
+      { name: 'C', duration: 1, preds: [{ pred: 2, type: 'FS', lag: 0 }] },
+    ], day(2027, 3, 1));
+    const r = refreshSubproject(p, head.id, changed);
+    expect([r.added, r.removed]).toEqual([1, 0]);
+    const t = r.project.tasks;
+    expect(t.map((x) => x.name)).toEqual(['Start', 'Rohbau', 'A', 'B lang', 'C', 'Ende']);
+    expect([t[2].id, t[3].id]).toEqual([a.id, b.id]);
+    // A still follows "Start", and "Ende" still follows B
+    expect(t[2].preds).toContainEqual({ pred: 1, type: 'FS', lag: 0 });
+    expect(fmt(t[2].start)).toBe('Mi 03.03.27');
+    expect(fmt(t[5].start)).toBe('Mo 15.03.27');
+    // a task that left the file takes its links with it
+    const less = refreshSubproject(r.project, head.id, proj([{ name: 'A', duration: 3 }], day(2027, 3, 1)));
+    expect(less.removed).toBe(2);
+    expect(less.project.tasks.find((x) => x.name === 'Ende')!.preds).toEqual([]);
+    expect(detachSubproject(less.project, head.id).tasks.some((x) => x.sub || x.subId !== undefined)).toBe(false);
   });
 });

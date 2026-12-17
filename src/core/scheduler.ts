@@ -1,4 +1,4 @@
-import { getCal, taskCal } from './calendar';
+import { ALL_DAYS, getCal, taskCal } from './calendar';
 import type { Cal } from './calendar';
 import { fmt } from './dates';
 import type { Link, LinkType, Project, Reason, Split, Task } from './types';
@@ -13,10 +13,13 @@ interface Eff {
   pred: number;
 }
 
+/** Minutes of a day: moments are day * DAY + minute of the day. */
+export const DAY = 1440;
+
 /** Leaf duration: the sum of the segments when a task has any. */
 export function leafDuration(t: Task): number {
   if (t.segments && t.segments.length) return t.segments.reduce((s, x) => s + Math.max(0, x.duration), 0);
-  return Math.max(0, Math.round(t.duration) || 0);
+  return Math.max(0, +t.duration || 0);
 }
 
 /** The interruptions that fall inside the task, in order. */
@@ -44,14 +47,16 @@ export function workParts(t: Task, cal: Cal): { start: number; finish: number }[
   const splits = validSplits(t);
   if (!splits.length) return [{ start: t.start, finish: t.finish }];
   const parts: { start: number; finish: number }[] = [];
-  let pt = cal.atOrAfter(t.start);
+  const per = cal.perDay;
+  let pt = cal.wm(t.start * DAY + (t.startTime ?? 0));
   let done = 0;
   const work = leafDuration(t);
   for (const s of [...splits, { after: work, days: 0 }]) {
     // days lost to disturbances lengthen the last stretch
-    const len = s.after - done + (s.after === work ? stoerDays(t) : 0);
-    parts.push({ start: cal.dayOf(pt), finish: cal.dayOf(pt + len - 1) });
-    pt += len + s.days;
+    const len = Math.round((s.after - done + (s.after === work ? stoerDays(t) : 0)) * per);
+    const from = cal.mFwd(cal.mSub(cal.mAdd(0, pt + 1), 1));
+    parts.push({ start: Math.floor(from / DAY), finish: Math.floor((cal.mAdd(from, len) - 1) / DAY) });
+    pt += len + s.days * per;
     done = s.after;
   }
   return parts;
@@ -70,8 +75,8 @@ export function parents(tasks: Task[]): number[] {
 }
 
 /**
- * Critical path method. Positions are day boundaries: boundary b is the moment day b begins,
- * which is also the end of day b - 1. Every task counts its duration in its own calendar.
+ * Critical path method. Positions are moments in minutes (day * 1440 + minute of the day).
+ * Every task counts its duration in the working minutes of its own calendar.
  * Returns a new project whose tasks carry start, finish, summary, slack and critical flags.
  */
 export function schedule(project: Project): Project {
@@ -108,8 +113,12 @@ export function schedule(project: Project): Project {
 
   const cals = tasks.map((t, i) => (isSummary[i] ? P : taskCal(project, { ...t, summary: false })));
   const work = tasks.map((t, i) => (isSummary[i] ? 0 : leafDuration(t)));
-  // what the calculation moves around: the working days plus interruptions and disturbances
-  const dur = work.map((w, i) => (isSummary[i] ? 0 : w + pauseDays(tasks[i]) + stoerDays(tasks[i])));
+  // what the calculation moves around, in working minutes: the work plus interruptions and disturbances
+  const dur = work.map((w, i) => (isSummary[i] ? 0 : Math.round((w + pauseDays(tasks[i]) + stoerDays(tasks[i])) * cals[i].perDay)));
+  const ALL = getCal(ALL_DAYS);
+  /** A day given as a start or as an end. Continuous tasks keep the project's hours, as in MS Project. */
+  const startOf = (i: number, d: number, time?: number) => d * DAY + (time ?? (cals[i] === ALL ? P.dayStart : 0));
+  const endOf = (i: number, d: number, time?: number) => (time !== undefined ? d * DAY + time : cals[i] === ALL ? d * DAY + P.dayEnd : (d + 1) * DAY);
 
   // A task is out of the calculation when it or one of its summaries is inactive.
   const off = tasks.map(() => false);
@@ -179,16 +188,19 @@ export function schedule(project: Project): Project {
     for (let p = par[i]; p >= 0; p = par[p]) for (const l of outgoing[p]) f(l, false);
   };
 
-  /** A link's lag in days: percent lags refer to the predecessor's duration. */
-  const lagOf = (l: Eff) => (l.unit === '%' ? Math.round((l.lag / 100) * (isSummary[l.from] ? 0 : dur[l.from])) : l.lag);
-  /** Moves a boundary by the link's lag, counted in the successor's calendar or in calendar days. */
+  /** A link's lag in minutes: percent lags refer to the predecessor's duration. */
+  const lagOf = (l: Eff) =>
+    l.unit === '%'
+      ? Math.round((l.lag / 100) * (isSummary[l.from] ? 0 : dur[l.from]))
+      : Math.round(l.lag * (l.unit === 'e' ? DAY : cals[l.to].perDay));
+  /** Moves a moment by the link's lag, counted in the successor's working time or in clock time. */
   const shift = (l: Eff, b: number, back = false) => {
     const lag = back ? -lagOf(l) : lagOf(l);
     if (!lag) return b;
     // a share of a continuous duration is continuous as well
     if (l.unit === 'e' || (l.unit === '%' && tasks[l.from].elapsed)) return b + lag;
     const c = cals[l.to];
-    return lag > 0 ? c.add(b, lag) : c.sub(b, -lag);
+    return lag > 0 ? c.mAdd(b, lag) : c.mSub(b, -lag);
   };
 
   function pass(projStart: number, fixedEnd: number | undefined, allAlap: boolean) {
@@ -216,12 +228,12 @@ export function schedule(project: Project): Project {
       const d = dur[i];
       // where the links and the project start would put the task
       let best = projStart;
-      let key = c.atOrAfter(projStart);
+      let key = c.wm(projStart);
       let byFinish = false;
       let why = 'projectStart' as Reason;
       let from: number[] = [];
       const offer = (x: number, fin: boolean, r: Reason, pred?: number) => {
-        const k = c.atOrAfter(x);
+        const k = c.wm(x);
         if (k > key || (k === key && fin && !byFinish)) {
           [best, key, byFinish, why] = [x, k, fin, r];
           from = pred === undefined ? [] : [pred];
@@ -230,33 +242,39 @@ export function schedule(project: Project): Project {
       for (const l of incoming[i]) {
         if (l.type === 'FS') offer(shift(l, e[l.from]), true, 'link', l.pred);
         else if (l.type === 'SS') offer(shift(l, s[l.from]), false, 'link', l.pred);
-        else if (l.type === 'FF') offer(c.sub(shift(l, e[l.from]), d), true, 'link', l.pred);
-        else offer(c.sub(shift(l, s[l.from]), d), false, 'link', l.pred);
+        else if (l.type === 'FF') offer(c.mSub(shift(l, e[l.from]), d), true, 'link', l.pred);
+        else offer(c.mSub(shift(l, s[l.from]), d), false, 'link', l.pred);
       }
       const place = (x: number, fin: boolean) => {
         // a milestone stays on the boundary it was given; a task starts on a working day
-        s[i] = d > 0 || !fin ? c.fwd(x) : x;
-        e[i] = d > 0 ? c.add(s[i], d) : s[i];
+        s[i] = d > 0 || !fin ? c.mFwd(x) : x;
+        e[i] = d > 0 ? c.mAdd(s[i], d) : s[i];
         msEnd[i] = fin;
       };
       const fixed = t.actualStart !== undefined ? 'actual' : t.manual ? 'manual' : project.calcOff ? 'calcOff' : undefined;
       if (fixed) {
-        place(fixed === 'actual' ? t.actualStart! : Number.isFinite(t.start) ? t.start : project.start, false);
-        if (t.actualStart !== undefined && t.actualFinish !== undefined && d > 0) e[i] = Math.max(s[i] + 1, t.actualFinish + 1);
+        place(fixed === 'actual' ? startOf(i, t.actualStart!) : Number.isFinite(t.start) ? startOf(i, t.start, t.startTime) : projStart, false);
+        if (t.actualStart !== undefined && t.actualFinish !== undefined && d > 0) {
+          // reported finished: the end of that day's work, or of the day itself when it was a day off
+          const af = t.actualFinish;
+          e[i] = Math.max(s[i] + 1, c !== ALL && c.isWorking(af) ? af * DAY + c.dayEnd : endOf(i, af));
+        }
         reason[i] = fixed;
         drivers[i] = from;
-        if (fixed !== 'actual' && why === 'link' && key > c.atOrAfter(s[i])) {
-          suggest[i] = c.fwd(best);
+        if (fixed !== 'actual' && why === 'link' && key > c.wm(s[i])) {
+          suggest[i] = Math.floor(c.mFwd(best) / DAY);
           warn[i] = `Die Verknüpfungen lassen den Anfang frühestens am ${fmt(suggest[i])} zu.`;
         }
         continue;
       }
       const cd = t.constraintDate;
       if (cd !== undefined) {
-        if (t.constraint === 'SNET') offer(cd, false, 'constraint');
-        if (t.constraint === 'FNET') offer(d > 0 ? c.sub(cd + 1, d) : cd + 1, true, 'constraint');
-        if (t.constraint === 'MSO') [best, byFinish, why, from] = [cd, false, 'constraint', []];
-        if (t.constraint === 'MFO') [best, byFinish, why, from] = [d > 0 ? c.sub(cd + 1, d) : cd + 1, true, 'constraint', []];
+        const ct = t.constraintTime;
+        const fin = d > 0 ? c.mSub(endOf(i, cd, ct), d) : endOf(i, cd, ct);
+        if (t.constraint === 'SNET') offer(startOf(i, cd, ct), false, 'constraint');
+        if (t.constraint === 'FNET') offer(fin, true, 'constraint');
+        if (t.constraint === 'MSO') [best, byFinish, why, from] = [startOf(i, cd, ct), false, 'constraint', []];
+        if (t.constraint === 'MFO') [best, byFinish, why, from] = [fin, true, 'constraint', []];
       }
       place(best, byFinish);
       reason[i] = why;
@@ -279,31 +297,31 @@ export function schedule(project: Project): Project {
       leaving(i, (l, own) => {
         if (l.type === 'FS') late = Math.min(late, shift(l, ls[l.to], true));
         else if (l.type === 'FF') late = Math.min(late, shift(l, lf[l.to], true));
-        else if (own && l.type === 'SS') late = Math.min(late, c.add(shift(l, ls[l.to], true), d));
-        else if (own && l.type === 'SF') late = Math.min(late, c.add(shift(l, lf[l.to], true), d));
+        else if (own && l.type === 'SS') late = Math.min(late, c.mAdd(shift(l, ls[l.to], true), d));
+        else if (own && l.type === 'SF') late = Math.min(late, c.mAdd(shift(l, lf[l.to], true), d));
         else return;
         free = false;
       });
       // with several critical paths, a task nothing depends on is its own end
       if (free && project.multiCritical && fixedEnd === undefined) late = e[i];
-      if (t.deadline !== undefined) late = Math.min(late, t.deadline + 1);
+      if (t.deadline !== undefined) late = Math.min(late, endOf(i, t.deadline));
       const cd = t.constraintDate;
       if (cd !== undefined && !t.manual) {
-        if (t.constraint === 'SNLT') late = Math.min(late, c.add(c.fwd(cd), d));
-        if (t.constraint === 'FNLT') late = Math.min(late, cd + 1);
+        if (t.constraint === 'SNLT') late = Math.min(late, c.mAdd(c.mFwd(startOf(i, cd, t.constraintTime)), d));
+        if (t.constraint === 'FNLT') late = Math.min(late, endOf(i, cd, t.constraintTime));
         if (t.constraint === 'MSO' || t.constraint === 'MFO') late = Math.min(late, e[i]);
       }
       // an inactive task has no say and no slack
       if (off[i]) late = e[i];
-      lf[i] = d > 0 ? c.endNorm(late) : late;
-      ls[i] = d > 0 ? c.sub(lf[i], d) : late;
+      lf[i] = d > 0 ? c.mEnd(late) : late;
+      ls[i] = d > 0 ? c.mSub(lf[i], d) : late;
     }
 
     // "As late as possible" tasks use up their slack.
     tasks.forEach((t, i) => {
       const movable = !isSummary[i] && !off[i] && !t.manual && !project.calcOff && t.actualStart === undefined;
       if (movable && allAlap) reason[i] = 'projectFinish';
-      if (movable && (allAlap || t.constraint === 'ALAP') && cals[i].atOrAfter(ls[i]) > cals[i].atOrAfter(s[i])) {
+      if (movable && (allAlap || t.constraint === 'ALAP') && cals[i].wm(ls[i]) > cals[i].wm(s[i])) {
         s[i] = dur[i] > 0 ? ls[i] : lf[i];
         e[i] = lf[i];
         // a milestone at the end of the plan sits on the last day, not on the day after
@@ -315,19 +333,21 @@ export function schedule(project: Project): Project {
     return { s, e, ls, lf, msEnd, reason, drivers, warn, suggest, projEnd };
   }
 
-  let start = P.fwd(project.start);
+  let start = P.mFwd(project.start * DAY + (project.startTime ?? 0));
   let fixedEnd: number | undefined;
   if (project.fromFinish) {
     // first find out how early the plan has to begin to end on the given day
-    fixedEnd = (project.finish ?? project.start) + 1;
-    const probe = pass(P.base + 7, fixedEnd, false);
+    fixedEnd = P.mEnd(((project.finish ?? project.start) + 1) * DAY);
+    const probe = pass((P.base + 7) * DAY, fixedEnd, false);
     const starts = probe.ls.filter((_, i) => !isSummary[i] && !off[i]);
-    start = starts.length ? P.fwd(Math.min(...starts)) : P.fwd(fixedEnd - 1);
+    start = starts.length ? P.mFwd(Math.min(...starts)) : P.mFwd(fixedEnd - DAY);
   }
   const { s, e, ls, lf, msEnd, reason, drivers, warn, suggest, projEnd } = pass(start, fixedEnd, !!project.fromFinish);
 
   // ---- results ----
-  const limit = Math.max(0, Math.round(project.criticalSlack ?? 0));
+  const limit = Math.max(0, project.criticalSlack ?? 0);
+  /** Working minutes as days of the task's calendar. */
+  const days = (c: Cal, m: number) => Math.round((m / c.perDay) * 100) / 100;
   const slack = new Array<number>(n).fill(0);
   const startSlack = new Array<number>(n).fill(0);
   const finishSlack = new Array<number>(n).fill(0);
@@ -337,19 +357,19 @@ export function schedule(project: Project): Project {
     const i = order[k];
     if (isSummary[i]) continue;
     const c = cals[i];
-    startSlack[i] = c.span(s[i], ls[i]);
-    finishSlack[i] = c.span(e[i], lf[i]);
+    startSlack[i] = days(c, c.mSpan(s[i], ls[i]));
+    finishSlack[i] = days(c, c.mSpan(e[i], lf[i]));
     slack[i] = Math.min(startSlack[i], finishSlack[i]);
     critical[i] = slack[i] <= limit && tasks[i].percent < 100 && !off[i];
     // free slack: room before the nearest successor has to move
-    let free = c.span(e[i], projEnd);
+    let free = c.mSpan(e[i], projEnd);
     leaving(i, (l, own) => {
-      if (l.type === 'FS') free = Math.min(free, c.span(e[i], shift(l, s[l.to], true)));
-      else if (l.type === 'FF') free = Math.min(free, c.span(e[i], shift(l, e[l.to], true)));
-      else if (own && l.type === 'SS') free = Math.min(free, c.span(s[i], shift(l, s[l.to], true)));
-      else if (own && l.type === 'SF') free = Math.min(free, c.span(s[i], shift(l, e[l.to], true)));
+      if (l.type === 'FS') free = Math.min(free, c.mSpan(e[i], shift(l, s[l.to], true)));
+      else if (l.type === 'FF') free = Math.min(free, c.mSpan(e[i], shift(l, e[l.to], true)));
+      else if (own && l.type === 'SS') free = Math.min(free, c.mSpan(s[i], shift(l, s[l.to], true)));
+      else if (own && l.type === 'SF') free = Math.min(free, c.mSpan(s[i], shift(l, e[l.to], true)));
     });
-    freeSlack[i] = off[i] ? 0 : Math.max(0, Math.min(free, slack[i]));
+    freeSlack[i] = off[i] ? 0 : Math.max(0, Math.min(days(c, free), slack[i]));
   }
   for (const i of order) {
     if (!isSummary[i]) continue;
@@ -362,8 +382,9 @@ export function schedule(project: Project): Project {
     lf[i] = Math.max(...counted[i].map((c) => lf[c]));
   }
 
-  /** The day a boundary is shown on when it is an end: the last working day before it. */
-  const endDay = (c: typeof P, b: number) => c.endNorm(b) - 1;
+  /** The day and clock time a moment is shown on, as a start or as an end. */
+  const asStart = (m: number) => ({ day: Math.floor(m / DAY), time: m - Math.floor(m / DAY) * DAY });
+  const asEnd = (m: number) => ({ day: Math.floor((m - 1) / DAY), time: m - Math.floor((m - 1) / DAY) * DAY });
   const counters: number[] = [];
   // leaves first, so that a summary can take the days its tasks show
   const byDepth = tasks.map((_, i) => i).sort((a, b) => Number(isSummary[a]) - Number(isSummary[b]) || tasks[b].level - tasks[a].level);
@@ -381,11 +402,17 @@ export function schedule(project: Project): Project {
     t.warn = warn[i];
     t.suggest = suggest[i];
     if (isSummary[i]) {
-      t.start = Math.min(...counted[i].map((k) => tasks[k].start));
-      t.finish = Math.max(...counted[i].map((k) => tasks[k].finish));
-      t.duration = e[i] > s[i] ? P.workdaysBetween(t.start, t.finish) : 0;
-      t.lateStart = Math.min(...counted[i].map((k) => tasks[k].lateStart ?? t.start));
-      t.lateFinish = Math.max(...counted[i].map((k) => tasks[k].lateFinish ?? t.finish));
+      const kids = counted[i].map((k) => tasks[k]);
+      const from = Math.min(...kids.map((k) => k.start * DAY + (k.startTime ?? 0)));
+      const to = Math.max(...kids.map((k) => k.finish * DAY + (k.finishTime ?? DAY)));
+      t.start = Math.min(...kids.map((k) => k.start));
+      t.finish = Math.max(...kids.map((k) => k.finish));
+      t.startTime = from - t.start * DAY;
+      t.finishTime = to - t.finish * DAY;
+      t.duration = e[i] > s[i] ? days(P, P.mSpan(from, to)) : 0;
+      t.durUnit = undefined;
+      t.lateStart = Math.min(...kids.map((k) => k.lateStart ?? t.start));
+      t.lateFinish = Math.max(...kids.map((k) => k.lateFinish ?? t.finish));
       t.msEnd = false;
       t.manual = false;
       const leaves = leavesOf(i);
@@ -394,20 +421,31 @@ export function schedule(project: Project): Project {
         ? Math.round(leaves.reduce((a, k) => a + work[k] * tasks[k].percent, 0) / total)
         : Math.round(leaves.reduce((a, k) => a + tasks[k].percent, 0) / leaves.length);
     } else if (dur[i] > 0) {
-      t.start = s[i];
-      t.finish = e[i] - 1;
+      const a = asStart(s[i]);
+      const z = asEnd(e[i]);
+      t.start = a.day;
+      t.startTime = a.time;
+      t.finish = z.day;
+      // a finish reported for a day off is shown at the usual end of the day
+      t.finishTime = z.time === DAY && c !== ALL ? c.dayEnd : z.time;
       // a task that was reported finished shows the days it really took
-      t.duration = t.actualStart !== undefined && t.actualFinish !== undefined ? Math.max(1, c.span(s[i], e[i]) - pauseDays(t) - stoerDays(t)) : work[i];
-      t.lateStart = ls[i];
-      t.lateFinish = lf[i] - 1;
+      t.duration =
+        t.actualStart !== undefined && t.actualFinish !== undefined
+          ? Math.max(Math.min(1, work[i]), days(c, c.mSpan(s[i], e[i])) - pauseDays(t) - stoerDays(t))
+          : work[i];
+      t.lateStart = asStart(ls[i]).day;
+      t.lateFinish = asEnd(lf[i]).day;
       t.msEnd = false;
     } else {
-      // A milestone driven by a finish is shown on that finish day, as in MS Project.
-      t.msEnd = msEnd[i] && c.atOrAfter(s[i]) > 0;
-      t.start = t.msEnd ? endDay(c, s[i]) : c.fwd(s[i]);
-      t.finish = t.start;
+      // A milestone driven by a finish is shown at that finish, as in MS Project.
+      t.msEnd = msEnd[i] && c.wm(s[i]) > 0;
+      const at = t.msEnd ? asEnd(c.mEnd(s[i])) : asStart(c.mFwd(s[i]));
+      t.start = at.day;
+      t.finish = at.day;
+      t.startTime = at.time;
+      t.finishTime = at.time;
       t.duration = 0;
-      t.lateStart = t.msEnd ? endDay(c, ls[i]) : c.fwd(ls[i]);
+      t.lateStart = t.msEnd ? asEnd(c.mEnd(ls[i])).day : asStart(c.mFwd(ls[i])).day;
       t.lateFinish = t.lateStart;
     }
   }
@@ -418,7 +456,7 @@ export function schedule(project: Project): Project {
     t.wbs = counters.join('.');
   });
 
-  return { ...project, start: project.fromFinish ? start : project.start, tasks, warnings };
+  return { ...project, start: project.fromFinish ? Math.floor(start / DAY) : project.start, tasks, warnings };
 }
 
 /** Last finish of all tasks, or the project start for an empty plan. */

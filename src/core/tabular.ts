@@ -81,6 +81,7 @@ export function importTable(rows: Cell[][], name: string): TableImport {
     const d = typeof dur === 'number' ? Math.max(0, Math.round(dur)) : typed?.days;
     if (typed?.elapsed) t.elapsed = true;
     if (typed?.estimated) t.estimated = true;
+    if (typed && typed.unit !== 'd') t.durUnit = typed.unit;
     if (d !== undefined) t.duration = d;
     else if (start !== undefined && finish !== undefined) t.duration = Math.max(0, cal.workdaysBetween(start, finish));
     if (start !== undefined) {

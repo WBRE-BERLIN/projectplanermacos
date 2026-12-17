@@ -31,6 +31,7 @@ function Indicators({ t }: { t: Task }) {
   if (!t.summary && t.constraintDate !== undefined && t.constraint !== 'ASAP' && t.constraint !== 'ALAP') {
     items.push(['▣', `${CONSTRAINT_DE[t.constraint]}: ${fmt(t.constraintDate)}`, 'con']);
   }
+  if (t.sub) items.push(['⧉', `Verknüpftes Teilprojekt aus „${t.sub.name}“${t.sub.read ? `, zuletzt gelesen am ${new Date(t.sub.read).toLocaleString('de-DE')}` : ''}`, 'con']);
   if (t.warn) items.push(['⚠', t.warn, 'bad']);
   if (t.vertrag) items.push(['§', t.vertrag === 'strafe' ? 'Vertragstermin mit Vertragsstrafe' : 'Vertragstermin', t.vertrag === 'strafe' ? 'bad' : 'con']);
   if (t.stoerungen?.length) items.push(['⚡', `${t.stoerungen.length} Störung(en): ${t.stoerungen.map((x) => `${x.text || 'ohne Text'} (${x.days} t)`).join('; ')}`, 'bad']);

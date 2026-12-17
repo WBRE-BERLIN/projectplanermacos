@@ -31,6 +31,8 @@ export interface PrintInput {
   base?: (t: Task) => Task | undefined;
   /** Lanes: the groups with their packed tasks. */
   groups: Group[];
+  /** Gantt: draw the progress line at the status date, as on screen. */
+  progressLine?: boolean;
   /** Colours in use, for the legend. */
   legend: { label: string; color: string }[];
 }
@@ -58,10 +60,12 @@ interface Sheet {
   symbols: Symbol[];
 }
 
-type Symbol = 'bar' | 'milestone' | 'summary' | 'critical' | 'base' | 'deadline' | 'nonwork' | 'split';
+type Symbol = 'bar' | 'milestone' | 'summary' | 'critical' | 'base' | 'deadline' | 'nonwork' | 'split' | 'vertrag' | 'strafe' | 'progress' | 'status';
 
 const INK = '#1f2937';
 const MUTED = '#6b7280';
+const VERTRAG = '#2c6fbb';
+const PROGRESS = '#d64545';
 const LINE = '#c5cbd6';
 const SOFT = '#e7eaef';
 const DARK = '#374151';
@@ -249,6 +253,13 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
     void key;
   };
 
+  // "§": a date fixed by contract, red when a penalty hangs on it
+  const paraW = measure('§', size, true) + pad;
+  const paragraph = (t: Task, x: number, top: number) => {
+    symbols.add(t.vertrag === 'strafe' ? 'strafe' : 'vertrag');
+    chart.push({ k: 'text', x, y: top + baseY, text: '§', size, bold: true, color: t.vertrag === 'strafe' ? CRIT : VERTRAG });
+  };
+
   rows.forEach((r, row) => {
     const top = row * rh;
     if (r.kind === 'group') {
@@ -282,6 +293,7 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
     if (t.summary) {
       symbols.add('summary');
       summaryBar(X(t.start), X(t.finish + 1), top + rh * 0.32, String(t.id), crit);
+      if (t.vertrag) paragraph(t, X(t.finish + 1) + pad * 0.6, top);
     } else if (t.duration === 0) {
       symbols.add('milestone');
       const cx = X(t.msEnd ? t.start + 1 : t.start);
@@ -289,6 +301,7 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
       const q = rh * 0.3;
       chart.push({ k: 'poly', pts: [cx, cy - q, cx + q, cy, cx, cy + q, cx - q, cy], fill: t.inactive ? '#c5cbd6' : crit ? CRIT : INK, ax: cx, ay: cy });
       chart.push({ k: 'text', x: cx + q + pad, y: top + baseY, text: fmt(t.start).slice(3, 9), size: size * 0.9, color: MUTED });
+      if (t.vertrag) paragraph(t, cx + q + pad * 2 + measure(fmt(t.start).slice(3, 9), size * 0.9), top);
     } else {
       symbols.add('bar');
       const color = t.inactive ? '#d5d9e0' : crit ? CRIT : input.color(t);
@@ -313,7 +326,8 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
           }
         }
       }
-      if (t.resources) chart.push({ k: 'text', x: x2 + pad * 1.4, y: top + baseY, text: t.resources, size: size * 0.9, color: MUTED });
+      if (t.vertrag) paragraph(t, x2 + pad * 0.6, top);
+      if (t.resources) chart.push({ k: 'text', x: x2 + pad * 1.4 + (t.vertrag ? paraW : 0), y: top + baseY, text: t.resources, size: size * 0.9, color: MUTED });
       if (t.deadline !== undefined) {
         symbols.add('deadline');
         const dx = X(t.deadline + 1);
@@ -334,6 +348,29 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
       }
     }
   });
+  // status date and progress line, as on screen: the line bends to where each running task really stands
+  const status = p.statusDate ?? today();
+  const sx = X(status + 1);
+  if (p.statusDate !== undefined) {
+    symbols.add('status');
+    chart.push({ k: 'seg', x1: sx, y1: 0, x2: sx, y2: rows.length * rh, stroke: PROGRESS, lw: 0.2, dash: [0.6, 0.5] });
+  }
+  if (input.progressLine) {
+    symbols.add('progress');
+    const pts: [number, number][] = [[sx, 0]];
+    rows.forEach((r, row) => {
+      if (r.kind !== 'task') return;
+      const t = r.task;
+      const top = row * rh;
+      if (t.summary || t.inactive || t.duration <= 0 || t.percent >= 100 || !(t.percent > 0 || t.start <= status)) return;
+      const x = X(t.start) + (X(t.finish + 1) - X(t.start)) * (t.percent / 100);
+      if (x !== sx) pts.push([sx, top + rh * 0.08], [x, top + rh / 2], [sx, top + rh * 0.92]);
+    });
+    pts.push([sx, rows.length * rh]);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      chart.push({ k: 'seg', x1: pts[i][0], y1: pts[i][1], x2: pts[i + 1][0], y2: pts[i + 1][1], stroke: PROGRESS, lw: 0.3 });
+    }
+  }
   if (input.showCritical) symbols.add('critical');
   return { rowH: rh, rowCount: rows.length, tableW, head, table, bands, chart, symbols: [...symbols] };
 }
@@ -399,6 +436,10 @@ const SYMBOL_NAMES: Record<Symbol, string> = {
   deadline: 'Stichtag',
   nonwork: 'Arbeitsfrei',
   split: 'Unterbrechung',
+  vertrag: 'Vertragstermin',
+  strafe: 'Vertragstermin mit Vertragsstrafe',
+  progress: 'Fortschrittslinie',
+  status: 'Statusdatum',
 };
 
 /** Legend entry: a small drawing in a box of w × h at (x, y), then its name. */
@@ -427,6 +468,13 @@ function legendMark(sym: Symbol | string, x: number, y: number, w: number, h: nu
         { k: 'line', x1: x + w * 0.32, y1: cy, x2: x + w * 0.68, y2: cy, stroke: '#4f7fd9', lw: 0.25, dash: [0.5, 0.6] },
         { k: 'rect', x: x + w * 0.68, y: cy - h * 0.3, w: w * 0.32, h: h * 0.6, fill: '#4f7fd9' },
       ];
+    case 'vertrag':
+    case 'strafe':
+      return [{ k: 'text', x: x + w / 2, y: cy + h * 0.28, text: '§', size: (h / PT) * 0.75, bold: true, color: sym === 'strafe' ? CRIT : VERTRAG, align: 'center' }];
+    case 'progress':
+      return [{ k: 'poly', pts: [x + w * 0.7, cy - h * 0.42, x + w * 0.7, cy - h * 0.3, x + w * 0.2, cy, x + w * 0.7, cy + h * 0.3, x + w * 0.7, cy + h * 0.42], stroke: PROGRESS, lw: 0.3 }];
+    case 'status':
+      return [{ k: 'line', x1: x + w / 2, y1: cy - h * 0.42, x2: x + w / 2, y2: cy + h * 0.42, stroke: PROGRESS, lw: 0.2, dash: [0.6, 0.5] }];
     case 'bar':
       return [{ k: 'rect', x, y: cy - h * 0.3, w, h: h * 0.6, fill: '#4f7fd9', r: h * 0.1 }];
     default:
@@ -566,6 +614,19 @@ export function layoutPrint(input: PrintInput): PrintResult {
           if (x2 - x1 <= 0.001 || y2 - y1 <= 0.001) continue;
           const whole = x1 === g.x && x2 === g.x + g.w && y1 === g.y && y2 === g.y + g.h;
           items.push({ k: 'rect', x: px(x1), y: py(y1), w: x2 - x1, h: y2 - y1, fill: g.fill, stroke: whole ? g.stroke : undefined, lw: g.lw, r: whole ? g.r : undefined });
+        } else if (g.k === 'seg' && g.x1 !== g.x2 && g.y1 !== g.y2) {
+          // a slanted line: cut it to the page along its own direction
+          const dx = g.x2 - g.x1;
+          const dy = g.y2 - g.y1;
+          let t0 = 0;
+          let t1 = 1;
+          for (const [pp, q] of [[-dx, g.x1 - xa], [dx, xb - g.x1], [-dy, g.y1 - ya], [dy, yb - g.y1]]) {
+            const r = q / pp;
+            if (pp < 0) t0 = Math.max(t0, r);
+            else t1 = Math.min(t1, r);
+          }
+          if (t0 >= t1) continue;
+          items.push({ k: 'line', x1: px(g.x1 + t0 * dx), y1: py(g.y1 + t0 * dy), x2: px(g.x1 + t1 * dx), y2: py(g.y1 + t1 * dy), stroke: g.stroke, lw: g.lw, dash: g.dash });
         } else if (g.k === 'seg') {
           const x1 = Math.max(Math.min(g.x1, g.x2), xa);
           const x2 = Math.min(Math.max(g.x1, g.x2), xb);

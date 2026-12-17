@@ -352,3 +352,11 @@ table.list .actions button { padding: 3px 8px; font-size: 12px; }
 .lane-show { margin-left: 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: #fff; font-size: 11px; padding: 1px 6px; cursor: pointer; }
 .rnote { font-size: 11px; color: var(--muted); padding: 0 4px; }
 .tpl-text { color: var(--muted); font-size: 12px; }
+
+/* duration with its unit in the task dialog */
+.dur-input { display: flex; gap: 4px; }
+.dur-input input { flex: 1; min-width: 0; }
+.dur-input select { flex: 0 0 auto; }
+.hours-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.hours-row input[type='time'] { width: 96px; }
+.hours-row .muted { color: var(--muted, #6b7280); }

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { BUNDESLAENDER, getCal, holidays, taskCal } from '../core/calendar';
-import { day, fmt, fmtDuration, ymd } from '../core/dates';
+import { BUNDESLAENDER, cleanHours, getCal, holidays, taskCal } from '../core/calendar';
+import { day, fmt, fmtDuration, fmtTime, parseTime, ymd } from '../core/dates';
 import { linkText, updateTask } from '../core/ops';
 import { projectFinish, schedule } from '../core/scheduler';
+import { schulferien, schulferienBis, SCHULFERIEN_QUELLE, SCHULFERIEN_STAND } from '../core/schulferien';
 import type { CalendarDef, CalendarException, NamedCalendar, Task } from '../core/types';
 import { CONSTRAINT_DE } from '../core/types';
 import { apply, set, useApp } from '../store';
@@ -142,6 +143,7 @@ export function CalendarDialog() {
             </label>
           ))}
         </div>
+        <HoursRow hours={current.hours} onChange={(hours) => change({ hours })} />
         <Field label="Feiertage nach Bundesland" span={2}>
           <select value={current.bundesland} onChange={(e) => change({ bundesland: e.target.value })}>
             <option value="">Keine Feiertage</option>
@@ -194,6 +196,22 @@ export function CalendarDialog() {
           >
             Brückentage
           </button>
+          <button
+            disabled={!current.bundesland}
+            title={`Schulferien in ${BUNDESLAENDER[current.bundesland] ?? 'dem Bundesland des Kalenders'} als arbeitsfreie Zeit, für die Jahre des Projekts. Stand ${SCHULFERIEN_STAND}, Quelle ${SCHULFERIEN_QUELLE}.`}
+            onClick={() =>
+              addEx(
+                ...schulferien(current.bundesland, p.start, projectFinish(p))
+                  .filter((f) => !current.exceptions.some((e) => e.from === f.from && e.to === f.to))
+                  .map((f) => ({ from: f.from, to: f.to, name: f.name, working: false })),
+              )
+            }
+          >
+            Schulferien
+          </button>
+          {current.bundesland && (schulferienBis(current.bundesland) ?? 0) < projectFinish(p) && (
+            <span title={`Quelle ${SCHULFERIEN_QUELLE}`}>Schulferien liegen nur bis {fmt(schulferienBis(current.bundesland))} vor (Stand {SCHULFERIEN_STAND}).</span>
+          )}
         </div>
       </div>
     </Modal>
@@ -252,7 +270,7 @@ export function InspectorDialog({ id }: { id: number }) {
           {rowNo(p.tasks, id)} · {t.name || '(ohne Namen)'}
         </h3>
         <p className="insp-dates">
-          {fmt(t.start)} – {fmt(t.finish)} · {fmtDuration(t.duration, !!t.elapsed && !t.summary, !!t.estimated && !t.summary)} · Kalender: {calName}
+          {fmt(t.start)} – {fmt(t.finish)} · {fmtDuration(t.duration, !!t.elapsed && !t.summary, !!t.estimated && !t.summary, t.summary ? undefined : t.durUnit, taskCal(p, t).perDay)} · Kalender: {calName}
         </p>
         <b>Warum liegt der Vorgang hier?</b>
         <ul>
@@ -402,5 +420,34 @@ export function TemplatesDialog() {
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** Working hours of a calendar: from, to and one break. They apply to every working day. */
+function HoursRow({ hours, onChange }: { hours?: [number, number][]; onChange: (h: [number, number][]) => void }) {
+  const h = cleanHours(hours);
+  const from = h[0][0];
+  const to = h[h.length - 1][1];
+  const pause: [number, number] | undefined = h.length > 1 ? [h[0][1], h[1][0]] : undefined;
+  const total = h.reduce((a, [f, t]) => a + t - f, 0);
+  const put = (f: number, t: number, p?: [number, number]) => {
+    if (t <= f) return;
+    onChange(p && p[0] > f && p[1] > p[0] && p[1] < t ? [[f, p[0]], [p[1], t]] : [[f, t]]);
+  };
+  const time = (label: string, value: number | undefined, done: (v: number | undefined) => void) => (
+    <input type="time" aria-label={label} value={value === undefined ? '' : fmtTime(value)} onChange={(e) => done(e.target.value ? parseTime(e.target.value) : undefined)} />
+  );
+  return (
+    <div className="hours-row" style={{ gridColumn: 'span 2' }} title="Gilt für jeden Arbeitstag dieses Kalenders. Ein Tag Dauer ist ein Arbeitstag mit diesen Stunden.">
+      <span>Arbeitszeit</span>
+      {time('Arbeitsbeginn', from, (v) => v !== undefined && put(v, to, pause))}
+      <span>bis</span>
+      {time('Arbeitsende', to, (v) => v !== undefined && put(from, v, pause))}
+      <span>Pause</span>
+      {time('Pause von', pause?.[0], (v) => put(from, to, v === undefined ? undefined : [v, pause?.[1] ?? v + 60]))}
+      <span>bis</span>
+      {time('Pause bis', pause?.[1], (v) => put(from, to, v === undefined ? undefined : [pause?.[0] ?? v - 60, v]))}
+      <span className="muted">= {String(Math.round((total / 60) * 100) / 100).replace('.', ',')} Std je Tag</span>
+    </div>
   );
 }

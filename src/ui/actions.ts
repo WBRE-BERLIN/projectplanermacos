@@ -1,6 +1,6 @@
 import { exportMspdi, importMspdi } from '../core/mspdi';
 import {
-  addLink, asTemplate, deleteTasks, deserialize, indent, insertProject, insertTask, linkTasks, moveTask, pasteTasks, serialize, setPercent,
+  addLink, asTemplate, deleteTasks, deserialize, detachSubproject, indent, insertProject, refreshSubproject, insertTask, linkTasks, moveTask, pasteTasks, serialize, setPercent,
   clearSplits, replaceText, showOutlineLevel, TEXT_FIELDS, unlinkTasks, updateTasks, withSubtrees,
 } from '../core/ops';
 import { parseDate, today } from '../core/dates';
@@ -9,7 +9,7 @@ import { ahoTemplate, mieterausbauTemplate, sanierungTemplate } from '../core/ba
 import { newProject } from '../core/ops';
 import type { Project } from '../core/types';
 import { hoaiTemplate } from '../core/templates';
-import { isTauri, openAnyProject, openBytes, openMsProject, saveBytes, saveText } from '../files';
+import { isTauri, openAnyProject, readProjectAt, openBytes, openMsProject, saveBytes, saveText } from '../files';
 import { importTable } from '../core/tabular';
 import { readCsv, readXlsx, writeCsv, writeXlsx } from '../core/xlsx';
 import { exportTable } from './exportTable';
@@ -64,11 +64,11 @@ export const BUILT_IN_TEMPLATES: [string, string, () => Project][] = [
 ];
 
 /** Opens a project file of any kind and returns the plan in it. */
-async function pickProject(): Promise<{ project: Project; name: string } | undefined> {
+async function pickProject(): Promise<{ project: Project; name: string; file: string; path?: string } | undefined> {
   const f = await openAnyProject();
   if (!f) return undefined;
   const name = f.name.replace(/\.(wbplan|xml|mpp|mpt)$/i, '');
-  return { project: f.kind === 'wbplan' ? deserialize(f.text) : importMspdi(f.text), name };
+  return { project: f.kind === 'wbplan' ? deserialize(f.text) : importMspdi(f.text), name, file: f.name, path: f.source };
 }
 
 export const actions = {
@@ -90,7 +90,7 @@ export const actions = {
   },
   deleteTemplate: (name: string) => storeTemplates(ownTemplates().filter((t) => t.name !== name)),
   /** "Teilprojekt einfügen": another file as a summary with its tasks, before the marked row. */
-  insertProject: () =>
+  insertProject: (linked = false) =>
     guard(async () => {
       const f = await pickProject();
       if (!f) return;
@@ -98,12 +98,67 @@ export const actions = {
       const at = s.selection.length ? s.project.tasks.findIndex((t) => t.id === s.selection[0]) : s.project.tasks.length;
       let ids: number[] = [];
       apply((p) => {
-        const r = insertProject(p, at < 0 ? p.tasks.length : at, f.project, f.project.name || f.name);
+        const r = insertProject(p, at < 0 ? p.tasks.length : at, f.project, f.project.name || f.name, linked ? { name: f.file, path: f.path } : undefined);
         ids = r.ids;
         return r.project;
       });
-      if (ids.length) set({ selection: [ids[0]], scrollTo: { id: ids[0], n: Date.now() }, message: `${ids.length - 1} Vorgänge aus „${f.name}“ als Kopie eingefügt.` });
+      if (ids.length) {
+        set({
+          selection: [ids[0]],
+          scrollTo: { id: ids[0], n: Date.now() },
+          message: linked
+            ? `${ids.length - 1} Vorgänge aus „${f.name}“ als verknüpftes Teilprojekt eingefügt. „Teilprojekte aktualisieren“ liest die Datei neu.`
+            : `${ids.length - 1} Vorgänge aus „${f.name}“ als Kopie eingefügt.`,
+        });
+      }
     }),
+  /**
+   * Reads the files of the inserted plans again: the marked one, or all of them when none is marked.
+   * The desktop app knows where the files are; in the browser the file has to be picked again.
+   */
+  refreshSubprojects: () =>
+    guard(async () => {
+      const s = getState();
+      const heads = s.project.tasks.filter((t) => t.sub);
+      if (!heads.length) return set({ message: 'In diesem Plan gibt es kein verknüpftes Teilprojekt.' });
+      const marked = heads.filter((t) => s.selection.includes(t.id));
+      const todo = marked.length ? marked : heads;
+      const notes: string[] = [];
+      for (const h of todo) {
+        let other: Project | undefined;
+        if (isTauri && h.sub!.path) {
+          try {
+            const f = await readProjectAt(h.sub!.path);
+            other = f.kind === 'wbplan' ? deserialize(f.text) : importMspdi(f.text);
+          } catch (e) {
+            notes.push(`„${h.name}“: Datei nicht lesbar (${e instanceof Error ? e.message : String(e)})`);
+            continue;
+          }
+        } else {
+          if (todo.length > 1) {
+            notes.push(`„${h.name}“: bitte einzeln markieren und die Datei „${h.sub!.name}“ auswählen`);
+            continue;
+          }
+          other = (await pickProject())?.project;
+          if (!other) return;
+        }
+        let r = { added: 0, removed: 0 };
+        apply((p) => {
+          const x = refreshSubproject(p, h.id, other!);
+          r = x;
+          return x.project;
+        });
+        notes.push(`„${h.name}“ neu gelesen${r.added || r.removed ? ` (${r.added} neu, ${r.removed} entfallen)` : ''}`);
+      }
+      set({ message: `${notes.join('; ')}.` });
+    }),
+  detachSubproject: () => {
+    const s = getState();
+    const head = s.project.tasks.find((t) => t.sub && s.selection.includes(t.id));
+    if (!head) return set({ message: 'Bitte den Sammelvorgang eines verknüpften Teilprojekts markieren.' });
+    apply((p) => detachSubproject(p, head.id));
+    set({ message: `„${head.name}“ ist jetzt ein gewöhnlicher Sammelvorgang; die Datei wird nicht mehr gelesen.` });
+  },
   /** "Projekte vergleichen": the change report between this plan and another file. */
   compareFile: () =>
     guard(async () => {

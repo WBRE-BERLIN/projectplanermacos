@@ -52,13 +52,20 @@ export function linkPath(a: Box, b: Box, type: LinkType): { d: string; head: str
   return { d: `M${a.x1},${a.y}H${a.x1 - 8}V${mid}H${b.x2 + 10}V${b.y}H${b.x2}`, head: arrow(b.x2, b.y, 'l') };
 }
 
-function barBox(t: Task, s: Scale, row: number): Box {
+/** Start and end of a bar in days; hours are a share of the working day `win` (from, to in minutes). */
+export function barSpan(t: Task, win: [number, number]): [number, number] {
+  const f = (time: number | undefined, fallback: number) => (time === undefined ? fallback : Math.min(1, Math.max(0, (time - win[0]) / (win[1] - win[0]))));
+  return [t.start + f(t.startTime, 0), t.finish + f(t.finishTime, 1)];
+}
+
+function barBox(t: Task, s: Scale, row: number, win: [number, number]): Box {
   const y = row * ROW_H + ROW_H / 2;
   if (!t.summary && t.duration === 0) {
     const cx = s.x(t.msEnd ? t.start + 1 : t.start);
     return { x1: cx - 7, x2: cx + 7, y };
   }
-  return { x1: s.x(t.start), x2: s.x(t.finish + 1), y };
+  const [a, b] = barSpan(t, win);
+  return { x1: s.x(a), x2: s.x(b), y };
 }
 
 const PATH = { pred: '#e2b93b', driving: '#e8833a', succ: '#c39be6', driven: '#7d3fbf' };
@@ -67,6 +74,7 @@ export function GanttView() {
   const app = useApp();
   const p = app.project;
   const cal = useMemo(() => getCal(p.calendar), [p.calendar]);
+  const hours = useMemo<[number, number]>(() => [cal.dayStart, cal.dayEnd], [cal]);
   const rows = useMemo(
     () => buildRows(p, { filter: app.filter, group: app.group, sort: app.sort, projectSummary: app.projectSummary, highlight: app.highlight, colFilters: app.colFilters, customFilters: app.customFilters }),
     [p, app.filter, app.group, app.sort, app.projectSummary, app.highlight, app.colFilters, app.customFilters],
@@ -218,7 +226,7 @@ export function GanttView() {
       if (pr === undefined || Math.max(row, pr) < win.first || Math.min(row, pr) > win.last) continue;
       const pt = p.tasks.find((x) => x.id === l.pred);
       if (!pt) continue;
-      const { d, head } = linkPath(barBox(pt, scale, pr), barBox(t, scale, row), l.type);
+      const { d, head } = linkPath(barBox(pt, scale, pr, hours), barBox(t, scale, row, hours), l.type);
       const c = app.showCritical && t.critical && pt.critical;
       links.push(
         <g key={`${l.pred}-${t.id}`} className={`link${c ? ' crit' : ''}${t.inactive || pt.inactive ? ' inactive' : ''}`} onDoubleClick={() => set({ dialog: { type: 'link', pred: l.pred, succ: t.id } })}>
@@ -261,7 +269,7 @@ export function GanttView() {
     const base = compareMap.get(t.id);
     const barY = top + (compare ? 6 : 8);
     const barH = compare ? 11 : 14;
-    const tip = `${t.name}\n${fmt(t.start)} – ${fmt(t.finish)} · ${fmtDuration(t.duration, !!t.elapsed && !t.summary, !!t.estimated && !t.summary)}${t.vertrag ? `\n${t.vertrag === 'strafe' ? 'Vertragstermin mit Vertragsstrafe' : 'Vertragstermin'}` : ''}${t.warn ? `\n⚠ ${t.warn}` : ''}${t.gewerk ? `\nGewerk: ${t.gewerk}` : ''}${t.slack !== undefined && !t.summary ? `\nGesamtpuffer: ${t.slack}t` : ''}`;
+    const tip = `${t.name}\n${fmt(t.start)} – ${fmt(t.finish)} · ${fmtDuration(t.duration, !!t.elapsed && !t.summary, !!t.estimated && !t.summary, t.summary ? undefined : t.durUnit, taskCal(p, t).perDay)}${t.vertrag ? `\n${t.vertrag === 'strafe' ? 'Vertragstermin mit Vertragsstrafe' : 'Vertragstermin'}` : ''}${t.warn ? `\n⚠ ${t.warn}` : ''}${t.gewerk ? `\nGewerk: ${t.gewerk}` : ''}${t.slack !== undefined && !t.summary ? `\nGesamtpuffer: ${t.slack}t` : ''}`;
 
     if (r.hit) bars.push(<rect key={`h${t.id}`} x={0} y={top} width={scale.width} height={ROW_H} className="row-hl" />);
     if (selected) bars.push(<rect key={`s${t.id}`} x={0} y={top} width={scale.width} height={ROW_H} className="row-sel" />);
@@ -302,8 +310,9 @@ export function GanttView() {
     } else {
       const moveBy = dragging?.mode === 'move' ? dragging.delta : 0;
       const growBy = dragging?.mode === 'resize' ? dragging.delta : 0;
-      const x = scale.x(t.start + moveBy);
-      const w = Math.max(3, (t.finish + 1 - t.start + growBy) * scale.px);
+      const [from, to] = barSpan(t, hours);
+      const x = scale.x(from + moveBy);
+      const w = Math.max(3, (to - from + growBy) * scale.px);
       const color = onPath ?? (crit ? '#d64545' : taskColor(t, p, app.colorBy));
       // an interrupted task is drawn as its working stretches, joined by a dotted line
       const parts = validSplits(t).length && dragging?.mode !== 'resize' ? workParts(t, taskCal(p, t)) : null;

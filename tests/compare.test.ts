@@ -74,6 +74,33 @@ describe('cash flow and way-time', () => {
     expect(c.months[3].cumulative).toBeCloseTo(12500);
     expect(c.byGewerk[0]).toEqual({ gewerk: 'Rohbau', amount: 10000 });
   });
+  it('counts an amount at a summary task only when nothing below carries one', () => {
+    const tasks: Partial<Task>[] = [
+      { name: 'Rohbau', level: 1, cost: 9000 },
+      { name: 'A', level: 2, duration: 5, cost: 4000 },
+      { name: 'B', level: 2, duration: 5, preds: fs(2) },
+      { name: 'Ausbau', level: 1, cost: 3000 },
+      { name: 'C', level: 2, duration: 5 },
+    ];
+    const c = cashflow(proj(tasks));
+    // Rohbau's 9000 is left out because A below it carries 4000; Ausbau's 3000 counts
+    expect(c.total).toBe(7000);
+  });
+  it('pays nothing while a task is interrupted', () => {
+    // 5 days in the last week of April, 15 working days off, 5 days in the last full week of May
+    const p = proj([{ name: 'A', duration: 10, cost: 10000, splits: [{ after: 5, days: 15 }] }], day(2027, 4, 26));
+    const parts = workParts(p.tasks[0], getCal(p.calendar));
+    expect(parts).toHaveLength(2);
+    const c = cashflow(p);
+    expect(Math.round(c.months[0].amount)).toBe(5000);
+    // the other half is paid only in the month(s) of the second stretch
+    const second = new Set<number>();
+    for (let d = parts[1].start; d <= parts[1].finish; d++) second.add(Number(fmt(d).slice(6, 8)));
+    const later = c.months.slice(1).filter((m) => m.amount > 0);
+    expect(Math.round(later.reduce((x, m) => x + m.amount, 0))).toBe(5000);
+    for (const m of later) expect(second.has(m.m)).toBe(true);
+    expect(parts[1].start - parts[0].finish).toBeGreaterThan(15);
+  });
   it('orders trades through the areas', () => {
     const p = { ...proj([
       { name: 'Rohbau OG', duration: 5, gewerk: 'Rohbau', bereich: 'OG', preds: fs(2) },

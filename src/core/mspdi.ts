@@ -1,5 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
-import { getCal, holidays } from './calendar';
+import { getCal, holidays, cleanHours, DEFAULT_HOURS } from './calendar';
 import { fromIso, toIso, ymd } from './dates';
 import { blankTask, newProject } from './ops';
 import { schedule } from './scheduler';
@@ -12,7 +12,6 @@ import type { CalendarException, ConstraintType, CustomField, CustomValue, LinkT
 
 const CONSTRAINTS: ConstraintType[] = ['ASAP', 'ALAP', 'MSO', 'MFO', 'SNET', 'SNLT', 'FNET', 'FNLT'];
 const LINKS: LinkType[] = ['FF', 'FS', 'SF', 'SS'];
-const HOURS_PER_DAY = 8;
 // Custom fields that carry the construction data through MS Project.
 const F_GEWERK = 188743731; // Text1
 const F_BEREICH = 188743734; // Text2
@@ -51,14 +50,25 @@ const PERCENT_FORMATS = new Set([19, 20, 51, 52]);
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
 
-const startTime = (d: number) => `${toIso(d)}T08:00:00`;
-const endTime = (d: number) => `${toIso(d)}T17:00:00`;
-const pt = (days: number) => `PT${days * HOURS_PER_DAY}H0M0S`;
+const p2 = (n: number) => String(n).padStart(2, '0');
+const clock = (min: number) => `${p2(Math.floor(min / 60))}:${p2(min % 60)}:00`;
+/** A day and a minute of that day; 24:00 is written as 00:00 of the next day. */
+const stamp = (d: number, min: number) => (min >= 1440 ? `${toIso(d + 1)}T00:00:00` : `${toIso(d)}T${clock(min)}`);
+/** Minutes as "PT8H30M0S". */
+const ptMin = (min: number) => `PT${Math.floor(Math.round(min) / 60)}H${Math.round(min) % 60}M0S`;
+const UNIT_FORMAT = { min: 3, h: 5, d: 7, w: 9, mo: 11 } as const;
+const FORMAT_UNIT: Record<number, 'min' | 'h' | 'w' | 'mo'> = { 3: 'min', 4: 'min', 5: 'h', 6: 'h', 9: 'w', 10: 'w', 11: 'mo', 12: 'mo' };
 
 export function exportMspdi(p: Project): string {
   const x: string[] = [];
   const tag = (name: string, value: string | number) => x.push(`<${name}>${typeof value === 'number' ? value : esc(value)}</${name}>`);
   const lastFinish = p.tasks.reduce((m, t) => Math.max(m, t.finish), p.start);
+  const P = getCal(p.calendar);
+  const startTime = (d: number, time?: number) => stamp(d, time ?? P.dayStart);
+  const endTime = (d: number, time?: number) => stamp(d, time ?? P.dayEnd);
+  // MS Project counts a day as the project's hours per day, whatever the task's calendar is
+  const pt = (days: number) => ptMin(days * P.perDay);
+  const times = P.shifts.map(([f, t]) => `<WorkingTime><FromTime>${clock(f)}</FromTime><ToTime>${t >= 1440 ? '00:00:00' : clock(t)}</ToTime></WorkingTime>`).join('');
 
   x.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   x.push('<Project xmlns="http://schemas.microsoft.com/project">');
@@ -66,14 +76,14 @@ export function exportMspdi(p: Project): string {
   tag('Name', p.name);
   tag('Title', p.name);
   tag('ScheduleFromStart', p.fromFinish ? 0 : 1);
-  tag('StartDate', startTime(p.start));
+  tag('StartDate', startTime(p.start, p.fromFinish ? undefined : p.startTime));
   tag('FinishDate', endTime(lastFinish));
   if (p.statusDate !== undefined) tag('StatusDate', endTime(p.statusDate));
   tag('CalendarUID', 1);
-  tag('DefaultStartTime', '08:00:00');
-  tag('DefaultFinishTime', '17:00:00');
-  tag('MinutesPerDay', HOURS_PER_DAY * 60);
-  tag('MinutesPerWeek', HOURS_PER_DAY * 60 * 5);
+  tag('DefaultStartTime', clock(P.dayStart));
+  tag('DefaultFinishTime', clock(Math.min(P.dayEnd, 1439)));
+  tag('MinutesPerDay', P.perDay);
+  tag('MinutesPerWeek', P.perDay * 5);
   tag('DaysPerMonth', 20);
   tag('DurationFormat', 7);
   tag('NewTasksAreManual', 0);
@@ -103,10 +113,7 @@ export function exportMspdi(p: Project): string {
   for (let wd = 0; wd < 7; wd++) {
     x.push(`<WeekDay><DayType>${wd + 1}</DayType><DayWorking>${p.calendar.workWeek[wd] ? 1 : 0}</DayWorking>`);
     if (p.calendar.workWeek[wd]) {
-      x.push(
-        '<WorkingTimes><WorkingTime><FromTime>08:00:00</FromTime><ToTime>12:00:00</ToTime></WorkingTime>' +
-          '<WorkingTime><FromTime>13:00:00</FromTime><ToTime>17:00:00</ToTime></WorkingTime></WorkingTimes>',
-      );
+      x.push(`<WorkingTimes>${times}</WorkingTimes>`);
     }
     x.push('</WeekDay>');
   }
@@ -128,10 +135,7 @@ export function exportMspdi(p: Project): string {
       tag('Type', 1);
       tag('DayWorking', ex.working ? 1 : 0);
       if (ex.working) {
-        x.push(
-          '<WorkingTimes><WorkingTime><FromTime>08:00:00</FromTime><ToTime>12:00:00</ToTime></WorkingTime>' +
-            '<WorkingTime><FromTime>13:00:00</FromTime><ToTime>17:00:00</ToTime></WorkingTime></WorkingTimes>',
-        );
+        x.push(`<WorkingTimes>${times}</WorkingTimes>`);
       }
       x.push('</Exception>');
     }
@@ -156,16 +160,19 @@ export function exportMspdi(p: Project): string {
     tag('OutlineNumber', t.wbs ?? '');
     tag('OutlineLevel', t.level);
     const ms = !t.summary && t.duration === 0;
-    tag('Start', ms && t.msEnd ? endTime(t.start) : startTime(t.start));
-    tag('Finish', ms && !t.msEnd ? startTime(t.finish) : endTime(t.finish));
+    const from = ms && t.msEnd ? endTime(t.start, t.startTime) : startTime(t.start, t.startTime);
+    const to = ms && !t.msEnd ? startTime(t.finish, t.finishTime) : endTime(t.finish, t.finishTime);
+    tag('Start', from);
+    tag('Finish', to);
     const elapsed = !!t.elapsed && !t.summary;
-    tag('Duration', elapsed ? `PT${t.duration * 24}H0M0S` : pt(t.duration));
+    const length = elapsed ? ptMin(t.duration * 1440) : pt(t.duration);
+    tag('Duration', length);
     if (t.manual) {
-      tag('ManualStart', startTime(t.start));
-      tag('ManualFinish', endTime(t.finish));
-      tag('ManualDuration', pt(t.duration));
+      tag('ManualStart', from);
+      tag('ManualFinish', to);
+      tag('ManualDuration', length);
     }
-    tag('DurationFormat', (elapsed ? 8 : 7) + (t.estimated && !t.summary ? 32 : 0));
+    tag('DurationFormat', UNIT_FORMAT[(!t.summary && t.durUnit) || 'd'] + (elapsed ? 1 : 0) + (t.estimated && !t.summary ? 32 : 0));
     tag('Estimated', t.estimated && !t.summary ? 1 : 0);
     tag('Milestone', ms ? 1 : 0);
     tag('Summary', t.summary ? 1 : 0);
@@ -176,7 +183,7 @@ export function exportMspdi(p: Project): string {
     tag('ConstraintType', t.constraintDate === undefined ? (t.constraint === 'ALAP' ? 1 : 0) : CONSTRAINTS.indexOf(t.constraint));
     if (t.constraintDate !== undefined && t.constraint !== 'ASAP' && t.constraint !== 'ALAP') {
       const finishType = t.constraint === 'FNET' || t.constraint === 'FNLT' || t.constraint === 'MFO';
-      tag('ConstraintDate', finishType ? endTime(t.constraintDate) : startTime(t.constraintDate));
+      tag('ConstraintDate', finishType ? endTime(t.constraintDate, t.constraintTime) : startTime(t.constraintDate, t.constraintTime));
     }
     if (t.deadline !== undefined) tag('Deadline', endTime(t.deadline));
     tag('CalendarUID', -1);
@@ -191,7 +198,7 @@ export function exportMspdi(p: Project): string {
     for (const l of t.preds) {
       x.push(
         `<PredecessorLink><PredecessorUID>${l.pred}</PredecessorUID><Type>${LINKS.indexOf(l.type)}</Type>` +
-          `<CrossProject>0</CrossProject><LinkLag>${l.unit === '%' ? l.lag : l.lag * (l.unit === 'e' ? 24 : HOURS_PER_DAY) * 600}</LinkLag><LagFormat>${l.unit === '%' ? 19 : l.unit === 'e' ? 8 : 7}</LagFormat></PredecessorLink>`,
+          `<CrossProject>0</CrossProject><LinkLag>${l.unit === '%' ? l.lag : Math.round(l.lag * (l.unit === 'e' ? 1440 : P.perDay) * 10)}</LinkLag><LagFormat>${l.unit === '%' ? 19 : (Math.abs(l.lag) < 1 && l.lag ? 5 : 7) + (l.unit === 'e' ? 1 : 0)}</LagFormat></PredecessorLink>`,
       );
     }
     const ext = (id: number, v: string) => v && x.push(`<ExtendedAttribute><FieldID>${id}</FieldID><Value>${esc(v)}</Value></ExtendedAttribute>`);
@@ -238,7 +245,21 @@ function dateOf(v: unknown): number | undefined {
   return typeof v === 'string' ? fromIso(v) : undefined;
 }
 
-/** "PT40H0M0S" → working days. */
+/** Clock time of "2026-12-14T13:00:00" in minutes of the day. */
+function timeOf(v: unknown): number | undefined {
+  const m = typeof v === 'string' ? /T(\d{2}):(\d{2})/.exec(v) : null;
+  return m ? +m[1] * 60 + +m[2] : undefined;
+}
+
+/** "PT40H30M0S" → minutes. */
+function minutesOf(v: unknown): number {
+  if (typeof v !== 'string') return 0;
+  const m = /^P(?:(\d+)D)?T?(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/.exec(v);
+  if (!m) return 0;
+  return Math.max(0, Math.round((+(m[1] ?? 0)) * 24 * 60 + (+(m[2] ?? 0)) * 60 + +(m[3] ?? 0) + (+(m[4] ?? 0)) / 60));
+}
+
+/** "PT40H0M0S" → whole working days. */
 function daysOf(v: unknown, minutesPerDay: number): number {
   if (typeof v !== 'string') return 0;
   const m = /^P(?:(\d+)D)?T?(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/.exec(v);
@@ -264,6 +285,15 @@ export function importMspdi(xml: string): Project {
     for (const wd of asArray<any>(calSrc.WeekDays?.WeekDay)) {
       const type = +wd.DayType;
       if (type >= 1 && type <= 7) p.calendar.workWeek[type - 1] = String(wd.DayWorking) === '1';
+    }
+    // working hours: those of the first working day of the week; this app has one set per calendar
+    const first = asArray<any>(calSrc.WeekDays?.WeekDay).find((wd) => +wd.DayType >= 1 && +wd.DayType <= 7 && String(wd.DayWorking) === '1' && wd.WorkingTimes?.WorkingTime);
+    if (first) {
+      const hours = asArray<any>(first.WorkingTimes.WorkingTime)
+        .map((w): [number, number] => [timeOf(`T${w.FromTime}`) ?? 0, (timeOf(`T${w.ToTime}`) ?? 0) || 1440])
+        .filter(([f, t]) => t > f);
+      const clean = cleanHours(hours);
+      if (hours.length && JSON.stringify(clean) !== JSON.stringify(DEFAULT_HOURS)) p.calendar.hours = clean;
     }
     for (const ex of asArray<any>(calSrc.Exceptions?.Exception)) {
       const from = dateOf(ex.TimePeriod?.FromDate);
@@ -303,8 +333,13 @@ export function importMspdi(xml: string): Project {
   const tasks: Task[] = [];
   const used = new Set<number>();
   const cal = getCal(p.calendar);
+  // a project that begins in the middle of the day
+  const begin = timeOf(src.StartDate);
+  if (begin !== undefined && begin > cal.dayStart && begin < cal.dayEnd) p.startTime = begin;
   /** Start and finish as the file states them, to compare with our own calculation. */
   const fileDates = new Map<number, [number, number]>();
+  /** The same as moments, to tell "Tuesday 17:00" and "Wednesday 08:00" apart from a real difference. */
+  const fileMoments = new Map<number, [number, number]>();
   for (const s of asArray<any>(src.Tasks?.Task)) {
     const level = +(s.OutlineLevel ?? 1);
     const uid = +s.UID;
@@ -321,16 +356,28 @@ export function importMspdi(xml: string): Project {
     const fileFinish = dateOf(s.Finish);
     if (fileStart !== undefined && fileFinish !== undefined) {
       fileDates.set(uid, [fileStart, fileFinish]);
-      // This app plans in whole working days. Hours per day differ between files and
-      // tasks (and "elapsed" durations ignore the calendar), so the working days
-      // between the two dates say more reliably how long the bar is.
-      const span = cal.workdaysBetween(fileStart, fileFinish);
-      if (t.duration > 0 && span > 0) t.duration = span;
-      // a continuous duration counts every day between the two dates
-      if (ELAPSED_FORMATS.has(+(s.DurationFormat ?? 7)) && t.duration > 0 && String(s.Summary) !== '1') {
+      const format = +(s.DurationFormat ?? 7);
+      const minutes = minutesOf(s.Duration);
+      const from = fileStart * 1440 + (timeOf(s.Start) ?? cal.dayStart);
+      const to = fileFinish * 1440 + (timeOf(s.Finish) ?? cal.dayEnd);
+      const leaf = String(s.Summary) !== '1';
+      fileMoments.set(uid, [from, to]);
+      if (ELAPSED_FORMATS.has(format) && minutes > 0 && leaf) {
+        // a continuous duration counts the clock, not the calendar
         t.elapsed = true;
-        t.duration = Math.max(1, fileFinish - fileStart + 1);
+        t.duration = Math.abs(to - from - minutes) <= 1 ? minutes / 1440 : Math.max(1, fileFinish - fileStart + 1);
+      } else if (minutes > 0 && leaf && Math.abs(cal.mSpan(from, to) - minutes) <= 1 && Math.floor((cal.mAdd(cal.mFwd(from), minutes) - 1) / 1440) === fileFinish) {
+        // the duration fits the dates in our calendar: keep it to the minute
+        t.duration = minutes / cal.perDay;
+      } else {
+        // Hours per day differ between files and tasks (task calendars, night shifts), so the
+        // working days between the two dates say more reliably how long the bar is.
+        const span = cal.workdaysBetween(fileStart, fileFinish);
+        if (t.duration > 0 && span > 0) t.duration = span;
       }
+      const unit = FORMAT_UNIT[format % 32];
+      if (unit && leaf && t.duration > 0) t.durUnit = unit;
+      if (t.manual && timeOf(s.Start) !== undefined) t.startTime = timeOf(s.Start);
     }
     if (String(s.Estimated) === '1' && String(s.Summary) !== '1') t.estimated = true;
     t.percent = Math.min(100, Math.max(0, +(s.PercentComplete ?? 0) || 0));
@@ -340,6 +387,10 @@ export function importMspdi(xml: string): Project {
     else if (ct !== 'ASAP' && cd !== undefined) {
       t.constraint = ct;
       t.constraintDate = cd;
+      // a clock time is kept only when it is not simply the start or the end of the day
+      const time = timeOf(s.ConstraintDate);
+      const finishType = ct === 'FNET' || ct === 'FNLT' || ct === 'MFO';
+      if (time !== undefined && time !== 0 && time !== (finishType ? cal.dayEnd : cal.dayStart)) t.constraintTime = time;
     }
     t.deadline = dateOf(s.Deadline);
     t.actualStart = dateOf(s.ActualStart);
@@ -356,8 +407,8 @@ export function importMspdi(xml: string): Project {
       const raw = +(l.LinkLag ?? 0) || 0;
       const type = LINKS[+(l.Type ?? 1)] ?? 'FS';
       if (PERCENT_FORMATS.has(lagFormat)) t.preds.push({ pred, type, lag: Math.round(raw), ...(raw ? { unit: '%' as const } : {}) });
-      else if (ELAPSED_FORMATS.has(lagFormat)) t.preds.push({ pred, type, lag: Math.round(raw / 10 / 1440), ...(raw ? { unit: 'e' as const } : {}) });
-      else t.preds.push({ pred, type, lag: Math.round(raw / 10 / minutesPerDay) });
+      else if (ELAPSED_FORMATS.has(lagFormat)) t.preds.push({ pred, type, lag: Math.round(raw / 10) / 1440, ...(raw ? { unit: 'e' as const } : {}) });
+      else t.preds.push({ pred, type, lag: Math.round(raw / 10) / cal.perDay });
     }
     for (const a of asArray<any>(s.ExtendedAttribute)) {
       const id = +a.FieldID;
@@ -418,7 +469,12 @@ export function importMspdi(xml: string): Project {
   }
   const off = result.tasks.filter((t) => {
     const d = fileDates.get(t.id);
-    return d !== undefined && (d[0] !== t.start || d[1] !== t.finish);
+    if (d === undefined || (d[0] === t.start && d[1] === t.finish)) return false;
+    // the end of one working day and the start of the next are the same moment of work
+    const m = fileMoments.get(t.id);
+    const c = getCal(result.calendar);
+    const same = (file: number, day: number, time: number | undefined, fallback: number) => c.wm(file) === c.wm(day * 1440 + (time ?? fallback));
+    return !(m && !t.elapsed && same(m[0], t.start, t.startTime, c.dayStart) && same(m[1], t.finish, t.finishTime, c.dayEnd));
   });
   if (off.length) {
     const names = off.slice(0, 3).map((t) => `„${t.name}“`).join(', ');

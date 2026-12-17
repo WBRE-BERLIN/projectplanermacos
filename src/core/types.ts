@@ -58,14 +58,18 @@ export interface CustomField {
 
 export type CustomValue = string | number | boolean;
 
+export type DurUnit = 'min' | 'h' | 'd' | 'w' | 'mo';
+
 export interface Task {
   /** Stable unique id (MS Project: UID). The visible number is the row position. */
   id: number;
   name: string;
   /** Outline level, 1 = top. A task is a summary when the next task has a higher level. */
   level: number;
-  /** Working days. 0 = milestone. Computed for summaries. */
+  /** Working days of the task's calendar; fractions are hours and minutes. 0 = milestone. Computed for summaries. */
   duration: number;
+  /** Unit the duration is shown in; days when not set. */
+  durUnit?: DurUnit;
   /** Manually scheduled: start is kept as entered, links do not move the task. */
   manual: boolean;
   /** Day numbers (days since 1970-01-01). Computed unless `manual`. `finish` is the last working day. */
@@ -73,6 +77,8 @@ export interface Task {
   finish: number;
   constraint: ConstraintType;
   constraintDate?: number;
+  /** Clock time that goes with the constraint date, in minutes of the day. */
+  constraintTime?: number;
   deadline?: number;
   /** Set once work has begun: the task then stays at this start, whatever its predecessors do. */
   actualStart?: number;
@@ -118,6 +124,11 @@ export interface Task {
   /** Amount in Euro that falls due over the task, for the cash-flow plan. */
   cost?: number;
 
+  /** On the summary of an inserted plan: the file it comes from, so that it can be read again. */
+  sub?: { name: string; path?: string; read?: string };
+  /** Id the task has in the file of its inserted plan. */
+  subId?: number;
+
   // ---- computed by the scheduler ----
   summary?: boolean;
   critical?: boolean;
@@ -137,6 +148,9 @@ export interface Task {
   warn?: string;
   suggest?: number;
   wbs?: string;
+  /** Clock times of start and finish in minutes of the day (480 = 08:00). For a manual task `startTime` is kept as entered. */
+  startTime?: number;
+  finishTime?: number;
   /** Milestone sits at the end of its day (driven by a finish), not at the start. */
   msEnd?: boolean;
 }
@@ -163,6 +177,8 @@ export interface CalendarDef {
   /** German state code (BE, BY, …) for automatic public holidays, or '' for none. */
   bundesland: string;
   exceptions: CalendarException[];
+  /** Working hours of every working day as [from, to] in minutes of the day; 08:00–12:00 and 13:00–17:00 when not set. */
+  hours?: [number, number][];
 }
 
 export interface Gewerk {
@@ -192,6 +208,8 @@ export interface Project {
   name: string;
   /** Project start as day number. */
   start: number;
+  /** Clock time of the project start in minutes of the day; the start of the working day when not set. */
+  startTime?: number;
   calendar: CalendarDef;
   tasks: Task[];
   gewerke: Gewerk[];
@@ -209,6 +227,8 @@ export interface Project {
   calcOff?: boolean;
   /** Day up to which progress has been reported. */
   statusDate?: number;
+  /** Show clock times with start and finish. */
+  showTime?: boolean;
   /** Areas as a tree, one path per entry: "Haus A", "Haus A / EG". */
   bereiche?: string[];
   /** "Seite einrichten" as last used for this plan. */

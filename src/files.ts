@@ -88,7 +88,22 @@ export async function openMsProject(): Promise<{ name: string; xml: string } | u
  * "Öffnen": takes the app's own files and Microsoft Project files alike.
  * `kind` says how to read the text: as a .wbplan file or as MS Project XML.
  */
-export async function openAnyProject(): Promise<(OpenedFile & { kind: 'wbplan' | 'mspdi' }) | undefined> {
+/** Reads a project file of any kind from a known place (desktop app only). */
+export async function readProjectAt(path: string): Promise<{ name: string; kind: 'wbplan' | 'mspdi'; text: string }> {
+  const name = baseName(path);
+  if (/\.(mpp|mpt)$/i.test(path)) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    try {
+      return { name, kind: 'mspdi', text: await invoke<string>('convert_mpp', { path }) };
+    } catch (e) {
+      throw new Error(typeof e === 'string' ? e : String(e));
+    }
+  }
+  const { readTextFile } = await import('@tauri-apps/plugin-fs');
+  return { name, kind: /\.xml$/i.test(path) ? 'mspdi' : 'wbplan', text: await readTextFile(path) };
+}
+
+export async function openAnyProject(): Promise<(OpenedFile & { kind: 'wbplan' | 'mspdi'; source?: string }) | undefined> {
   if (!isTauri) {
     const f = await openText('Projektdateien', ['wbplan', 'xml']);
     return f && { ...f, kind: /\.xml$/i.test(f.name) ? 'mspdi' : 'wbplan' };
@@ -107,7 +122,7 @@ export async function openAnyProject(): Promise<(OpenedFile & { kind: 'wbplan' |
   if (/\.(mpp|mpt)$/i.test(path)) {
     const { invoke } = await import('@tauri-apps/api/core');
     try {
-      return { name, kind: 'mspdi', text: await invoke<string>('convert_mpp', { path }) };
+      return { name, kind: 'mspdi', source: path, text: await invoke<string>('convert_mpp', { path }) };
     } catch (e) {
       throw new Error(typeof e === 'string' ? e : String(e));
     }
@@ -115,7 +130,7 @@ export async function openAnyProject(): Promise<(OpenedFile & { kind: 'wbplan' |
   const { readTextFile } = await import('@tauri-apps/plugin-fs');
   const text = await readTextFile(path);
   // only the app's own file keeps its path, so that "Speichern" never overwrites a Project file
-  return /\.xml$/i.test(path) ? { name, kind: 'mspdi', text } : { name, path, kind: 'wbplan', text };
+  return /\.xml$/i.test(path) ? { name, kind: 'mspdi', source: path, text } : { name, path, source: path, kind: 'wbplan', text };
 }
 
 export interface UpdateInfo {

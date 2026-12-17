@@ -83,12 +83,15 @@ const DE_TO_TYPE: Record<string, LinkType> = { EA: 'FS', AA: 'SS', EE: 'FF', AE:
 /** Type and lag of a link as MS Project writes them: "", "AA", "EA+2t", "EA+3ft", "AA+50%". */
 export function linkText(l: Link): string {
   const type = l.type === 'FS' && !l.lag ? '' : LINK_DE[l.type];
-  const unit = l.unit === '%' ? '%' : l.unit === 'e' ? 'ft' : 't';
-  const lag = l.lag ? `${l.lag > 0 ? '+' : '-'}${Math.abs(l.lag)}${unit}` : '';
+  // less than a day is written in hours: eight to a working day, 24 to a continuous one
+  const hours = l.unit !== '%' && Math.abs(l.lag) < 1;
+  const unit = l.unit === '%' ? '%' : hours ? (l.unit === 'e' ? 'fStd' : 'Std') : l.unit === 'e' ? 'ft' : 't';
+  const n = String(Math.round(Math.abs(l.lag) * (hours ? (l.unit === 'e' ? 24 : 8) : 1) * 100) / 100).replace('.', ',');
+  const lag = l.lag ? `${l.lag > 0 ? '+' : '-'}${n}${unit}` : '';
   return `${type}${lag}`;
 }
 
-/** Reads a lag such as "2t", "1w", "3ft" or "50%". */
+/** Reads a lag such as "2t", "1w", "3ft", "4h" or "50%". */
 export function parseLag(text: string): { lag: number; unit?: 'e' | '%' } | undefined {
   const s = text.trim();
   if (!s) return { lag: 0 };
@@ -185,22 +188,28 @@ export function updateTasks(p: Project, ids: number[], patch: Partial<Task>): Pr
 }
 
 /** Entering a start date: a manual task moves; an automatic one gets "Anfang nicht früher als", as in MS Project. */
-export function setStart(p: Project, id: number, date: number): Project {
+export function setStart(p: Project, id: number, date: number, time?: number): Project {
   const t = p.tasks.find((x) => x.id === id);
   if (!t || t.summary) return p;
-  if (t.manual) return updateTask(p, id, { start: date });
-  return updateTask(p, id, { constraint: 'SNET', constraintDate: date });
+  if (t.manual) return updateTask(p, id, { start: date, startTime: time });
+  return updateTask(p, id, { constraint: 'SNET', constraintDate: date, constraintTime: time });
 }
 
 /** Entering a finish date: a manual task changes its duration; an automatic one gets "Ende nicht früher als". */
-export function setFinish(p: Project, id: number, date: number): Project {
+export function setFinish(p: Project, id: number, date: number, time?: number): Project {
   const t = p.tasks.find((x) => x.id === id);
   if (!t || t.summary) return p;
+  if (t.manual && time !== undefined) {
+    // with a clock time the duration is counted to the minute
+    const c = taskCal(p, t);
+    const d = c.mSpan(c.mFwd(t.start * 1440 + (t.startTime ?? 0)), date * 1440 + time) / c.perDay - pauseDays(t) - stoerDays(t);
+    return updateTask(p, id, { duration: Math.max(0, Math.round(d * c.perDay) / c.perDay), segments: undefined });
+  }
   if (t.manual) {
     const d = taskCal(p, t).workdaysBetween(t.start, date) - pauseDays(t) - stoerDays(t);
     return updateTask(p, id, { duration: Math.max(0, d), segments: undefined });
   }
-  return updateTask(p, id, { constraint: 'FNET', constraintDate: date });
+  return updateTask(p, id, { constraint: 'FNET', constraintDate: date, constraintTime: time });
 }
 
 /** Dragging the right edge of a bar: the finish date sets the duration. */
@@ -572,28 +581,88 @@ export function asTemplate(p: Project, start: number, name?: string): Project {
  * It is a copy: later changes to the other file do not arrive here. Tasks that hung on the
  * other plan's start keep their dates through "Anfang nicht früher als".
  */
-export function insertProject(p: Project, index: number, other: Project, name: string): { project: Project; ids: number[] } {
-  if (!other.tasks.length) return { project: p, ids: [] };
-  const headId = Math.max(0, ...other.tasks.map((t) => t.id)) + 1;
-  const head: Task = { ...blankTask(headId, 1, other.start), name };
-  const body = other.tasks.map((t) => {
-    const loose = !t.summary && !t.manual && t.actualStart === undefined && t.reason === 'projectStart';
-    return { ...t, level: t.level + 1, ...(loose ? { constraint: 'SNET' as const, constraintDate: t.start } : {}) };
-  });
+/** Gewerke and own fields of another plan, added to this one; own fields with the same name are the same field. */
+function mergeMeta(p: Project, other: Project, suffix: number) {
   const known = new Set(p.gewerke.map((g) => g.name));
   const gewerke = [...p.gewerke, ...other.gewerke.filter((g) => !known.has(g.name))];
-  // own fields with the same name are the same field
   const fields = [...(p.customFields ?? [])];
   const fieldId = new Map<string, string>();
   for (const f of other.customFields ?? []) {
     const same = fields.find((x) => x.name === f.name && x.type === f.type);
     if (same) fieldId.set(f.id, same.id);
     else {
-      const id = fields.some((x) => x.id === f.id) ? `${f.id}_${headId}` : f.id;
+      const id = fields.some((x) => x.id === f.id) ? `${f.id}_${suffix}` : f.id;
       fields.push({ ...f, id });
       fieldId.set(f.id, id);
     }
   }
-  const mapped = [head, ...body].map((t) => (t.custom ? { ...t, custom: Object.fromEntries(Object.entries(t.custom).map(([k, v]) => [fieldId.get(k) ?? k, v])) } : t));
-  return pasteTasks({ ...p, gewerke, customFields: fields.length ? fields : undefined }, index, mapped);
+  const custom = <T extends Task>(t: T): T => (t.custom ? { ...t, custom: Object.fromEntries(Object.entries(t.custom).map(([k, v]) => [fieldId.get(k) ?? k, v])) } : t);
+  return { gewerke, customFields: fields.length ? fields : undefined, custom };
+}
+
+/** A task that only the project start holds in place stays where it was in its own plan. */
+const pinLoose = (t: Task): Partial<Task> =>
+  !t.summary && !t.manual && t.actualStart === undefined && t.reason === 'projectStart' ? { constraint: 'SNET', constraintDate: t.start, constraintTime: undefined } : {};
+
+/**
+ * "Projekt einfügen": another plan as a summary with its tasks. With `source` the summary remembers
+ * the file, and `refreshSubproject` can read it again; without it the tasks are a plain copy.
+ */
+export function insertProject(p: Project, index: number, other: Project, name: string, source?: { name: string; path?: string }): { project: Project; ids: number[] } {
+  if (!other.tasks.length) return { project: p, ids: [] };
+  const headId = Math.max(0, ...other.tasks.map((t) => t.id)) + 1;
+  const head: Task = { ...blankTask(headId, 1, other.start), name, ...(source ? { sub: { ...source, read: new Date().toISOString() } } : {}) };
+  const body = other.tasks.map((t) => ({ ...t, level: t.level + 1, ...(source ? { subId: t.id } : {}), ...pinLoose(t) }));
+  const meta = mergeMeta(p, other, headId);
+  return pasteTasks({ ...p, gewerke: meta.gewerke, customFields: meta.customFields }, index, [head, ...body].map(meta.custom));
+}
+
+/**
+ * Reads an inserted plan again: its tasks are replaced by those of the file. Tasks that are still
+ * there keep their id, so links from and to the rest of the plan stay. Changes made to the
+ * inserted tasks in this plan are lost, as in a master project of MS Project.
+ */
+export function refreshSubproject(p: Project, headId: number, other: Project): { project: Project; added: number; removed: number } {
+  const hi = p.tasks.findIndex((t) => t.id === headId);
+  const head = p.tasks[hi];
+  if (!head?.sub) return { project: p, added: 0, removed: 0 };
+  const end = subtreeEnd(p.tasks, hi);
+  const old = p.tasks.slice(hi + 1, end);
+  const inside = new Set(old.map((t) => t.id));
+  const was = new Map<number, Task>();
+  for (const t of old) if (t.subId !== undefined && !was.has(t.subId)) was.set(t.subId, t);
+  let next = p.nextId;
+  const idOf = new Map<number, number>();
+  for (const t of other.tasks) idOf.set(t.id, was.get(t.id)?.id ?? next++);
+  const meta = mergeMeta(p, other, headId);
+  const body = other.tasks.map((t) => {
+    const prev = was.get(t.id);
+    return meta.custom({
+      ...t,
+      ...pinLoose(t),
+      id: idOf.get(t.id)!,
+      subId: t.id,
+      level: t.level + head.level,
+      created: prev?.created ?? today(),
+      collapsed: prev ? prev.collapsed : t.collapsed,
+      segments: t.segments?.map((s) => ({ ...s })),
+      // links inside the file, and the links this plan has added from outside
+      preds: [...t.preds.filter((l) => idOf.has(l.pred)).map((l) => ({ ...l, pred: idOf.get(l.pred)! })), ...(prev?.preds ?? []).filter((l) => !inside.has(l.pred))],
+    });
+  });
+  const tasks = [...p.tasks.slice(0, hi), { ...head, sub: { ...head.sub, read: new Date().toISOString() } }, ...body, ...p.tasks.slice(end)];
+  const kept = other.tasks.filter((t) => was.has(t.id)).length;
+  return {
+    project: withTasks({ ...p, gewerke: meta.gewerke, customFields: meta.customFields }, tasks, { nextId: next }),
+    added: other.tasks.length - kept,
+    removed: was.size - kept,
+  };
+}
+
+/** Turns an inserted plan into ordinary tasks: the file is no longer read. */
+export function detachSubproject(p: Project, headId: number): Project {
+  const hi = p.tasks.findIndex((t) => t.id === headId);
+  if (hi < 0 || !p.tasks[hi].sub) return p;
+  const end = subtreeEnd(p.tasks, hi);
+  return withTasks(p, p.tasks.map((t, i) => (i === hi ? { ...t, sub: undefined } : i > hi && i < end ? { ...t, subId: undefined } : t)));
 }
