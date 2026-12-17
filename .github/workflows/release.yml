@@ -135,6 +135,11 @@ jobs:
           for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
             [[ -z "${!v}" ]] && unset "$v"
           done
+          # A key copied from a terminal may carry the "%" that zsh prints after a file without a
+          # final line break, or blanks. Neither is part of a base64 key.
+          TAURI_SIGNING_PRIVATE_KEY="$(printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d ' \t\r\n%')"
+          UPDATER_PUBLIC_KEY="$(printf '%s' "$UPDATER_PUBLIC_KEY" | tr -d ' \t\r\n%')"
+          export TAURI_SIGNING_PRIVATE_KEY UPDATER_PUBLIC_KEY
           if [[ -n "$UPDATE_FEED_URL" && -n "$UPDATER_PUBLIC_KEY" && -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
             # The update address and key are built into the app here.
             jq -n --arg key "$UPDATER_PUBLIC_KEY" --arg url "${UPDATE_FEED_URL%/}/latest.json" \
