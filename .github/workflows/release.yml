@@ -24,6 +24,11 @@ on:
       version:
         description: Version, e.g. 0.2.0
         required: true
+      runner:
+        description: Machine to build on; the Intel one helps when Apple Silicon machines are scarce
+        type: choice
+        default: macos-latest
+        options: [macos-latest, macos-15-intel]
 
 permissions:
   contents: write
@@ -34,7 +39,7 @@ env:
 
 jobs:
   release:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -100,6 +105,15 @@ jobs:
           distribution: temurin
           java-version: 21
           architecture: aarch64
+      # Maven and jlink need a Java that runs here; the last setup-java above is the Apple Silicon one.
+      - name: Use the JDK of this machine
+        env:
+          X64: ${{ steps.jdk_x64.outputs.path }}
+          ARM: ${{ steps.jdk_arm.outputs.path }}
+        run: |
+          if [[ "$(uname -m)" == "x86_64" ]]; then home="$X64"; else home="$ARM"; fi
+          echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
+          echo "$home/bin" >> "$GITHUB_PATH"
       - name: Build mpp converter
         env:
           JDK_X86_64: ${{ steps.jdk_x64.outputs.path }}
