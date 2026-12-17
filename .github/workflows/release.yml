@@ -78,8 +78,12 @@ jobs:
           # A key that cannot be read should stop the run here, not after 20 minutes of building.
           for v in TAURI_SIGNING_PRIVATE_KEY UPDATER_PUBLIC_KEY; do
             key="$(printf '%s' "${!v%%\%*}" | tr -d ' \t\r\n')"
-            if [[ -n "$key" ]] && ! printf '%s' "$key" | base64 -d > /dev/null 2>&1; then
-              echo "::error::$v is not a valid key (it should be the unchanged content of the key file)."
+            [[ -n "$key" ]] || continue
+            kind="$(printf '%s' "$key" | base64 -d 2> /dev/null | head -n 1 || true)"
+            want="secret key"
+            [[ "$v" == "UPDATER_PUBLIC_KEY" ]] && want="public key"
+            if [[ "$kind" != *"$want"* ]]; then
+              echo "::error::$v does not hold a $want. It should be the unchanged content of the key file (.key for the secret, .key.pub for the variable)."
               exit 1
             fi
           done
