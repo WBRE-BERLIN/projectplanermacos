@@ -60,6 +60,68 @@ export type CustomValue = string | number | boolean;
 
 export type DurUnit = 'min' | 'h' | 'd' | 'w' | 'mo';
 
+/** Where a text can stand at a bar. */
+export type BarTextPos = 'left' | 'right' | 'top' | 'bottom' | 'inside';
+/** Field keys of the table (see ui/fields.ts), e.g. 'name', 'resources', 'finish'. */
+export type BarTexts = Partial<Record<BarTextPos, string>>;
+
+/** Own look of one bar; wins over the styles of the chart. */
+export interface BarFormat {
+  color?: string;
+  shape?: BarShape;
+  texts?: BarTexts;
+}
+
+export type BarShape = 'bar' | 'thin' | 'frame' | 'hatch';
+/** The kinds of bars that have a style of their own. */
+export type BarKind = 'normal' | 'critical' | 'milestone' | 'summary' | 'manual' | 'slack' | 'deadline';
+export interface BarStyle {
+  color?: string;
+  shape?: BarShape;
+}
+export type ScaleUnit = 'year' | 'half' | 'quarter' | 'month' | 'week' | 'day';
+export type TextKind = 'normal' | 'summary' | 'milestone' | 'critical';
+export interface TextStyle {
+  bold?: boolean;
+  italic?: boolean;
+  color?: string;
+}
+
+/** "Format" of the Gantt chart; everything optional, missing means the built-in look. */
+export interface ChartFormat {
+  styles?: Partial<Record<BarKind, BarStyle>>;
+  /** What is drawn besides the bars; slack is off, deadlines and progress are on when not set. */
+  show?: { slack?: boolean; deadlines?: boolean; progress?: boolean };
+  texts?: BarTexts;
+  textStyles?: Partial<Record<TextKind, TextStyle>>;
+  /** px; 30 when not set */
+  rowHeight?: number;
+  /** px; 13 when not set */
+  fontSize?: number;
+  /** Rows of the time scale from top to bottom, one to three; chosen by the zoom when not set. */
+  tiers?: ScaleUnit[];
+  /** Days that are free in the project calendar take no room in the chart. */
+  hideNonWorking?: boolean;
+  /** Free days are not shaded. */
+  noShade?: boolean;
+  grid?: { rows?: boolean; vertical?: 'auto' | 'none' | ScaleUnit; today?: boolean };
+  links?: 'angled' | 'straight' | 'none';
+}
+
+/** Something drawn onto the chart: anchored to a date and a row offset in px. */
+export interface Drawing {
+  id: number;
+  kind: 'text' | 'arrow' | 'box';
+  /** day number (fractions allowed) and px from the top of the chart */
+  day: number;
+  y: number;
+  /** size: days wide and px high; for an arrow the vector to its head */
+  w: number;
+  h: number;
+  text?: string;
+  color?: string;
+}
+
 export interface Task {
   /** Stable unique id (MS Project: UID). The visible number is the row position. */
   id: number;
@@ -80,6 +142,10 @@ export interface Task {
   /** Clock time that goes with the constraint date, in minutes of the day. */
   constraintTime?: number;
   deadline?: number;
+  /** Shown on the "Zeitachse". */
+  timeline?: boolean;
+  /** Own look of this task's bar. */
+  bar?: BarFormat;
   /** Set once work has begun: the task then stays at this start, whatever its predecessors do. */
   actualStart?: number;
   preds: Link[];
@@ -233,6 +299,9 @@ export interface Project {
   bereiche?: string[];
   /** "Seite einrichten" as last used for this plan. */
   print?: import('../print/model').PrintSettings;
+  /** Look of the Gantt chart and what is drawn onto it. */
+  format?: ChartFormat;
+  drawings?: Drawing[];
   nextId: number;
   /** Messages from the last scheduling run, e.g. circular links that were ignored. */
   warnings?: string[];

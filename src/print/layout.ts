@@ -69,7 +69,8 @@ const PROGRESS = '#d64545';
 const LINE = '#c5cbd6';
 const SOFT = '#e7eaef';
 const DARK = '#374151';
-const CRIT = '#d64545';
+const CRIT_DEFAULT = '#d64545';
+const CRIT = CRIT_DEFAULT;
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
 /** Dark or light text for a background colour. */
@@ -235,6 +236,8 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
 
   const barH = rh * (input.base ? 0.4 : 0.5);
   const barTop = rh * (input.base ? 0.14 : 0.25);
+  const barH0 = barH;
+  const barTop0 = barTop;
   const box = (t: Task, row: number) => {
     const y = row * rh + (t.summary ? rh * 0.42 : barTop + barH / 2);
     if (!t.summary && t.duration === 0) {
@@ -276,6 +279,16 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
     }
     const t = r.task;
     const crit = input.showCritical && !!t.critical;
+    // the chart format of the plan: colours, shapes and the texts beside the bars
+    const F = p.format ?? {};
+    const CRIT = F.styles?.critical?.color ?? CRIT_DEFAULT;
+    const texts = t.bar?.texts ?? F.texts;
+    const sideText = (x1: number, x2: number, after: number) => {
+      const right = texts ? (texts.right ? input.cellText(t, texts.right) : '') : !t.summary && t.duration !== 0 ? t.resources : '';
+      const left = texts?.left ? input.cellText(t, texts.left) : '';
+      if (right) chart.push({ k: 'text', x: x2 + after, y: top + baseY, text: right, size: size * 0.9, color: MUTED });
+      if (left) chart.push({ k: 'text', x: x1 - pad - measure(left, size * 0.9), y: top + baseY, text: left, size: size * 0.9, color: MUTED });
+    };
     table.push(cells((c) => input.cellText(t, c.key), String(r.index + 1), { bold: t.summary, color: t.inactive ? '#9ca3af' : INK, indent: (r.depth - 1) * size * PT * 0.9 }));
 
     const b = input.base?.(t);
@@ -294,18 +307,29 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
       symbols.add('summary');
       summaryBar(X(t.start), X(t.finish + 1), top + rh * 0.32, String(t.id), crit);
       if (t.vertrag) paragraph(t, X(t.finish + 1) + pad * 0.6, top);
+      if (texts) sideText(X(t.start), X(t.finish + 1), pad * 1.4 + (t.vertrag ? paraW : 0));
     } else if (t.duration === 0) {
       symbols.add('milestone');
       const cx = X(t.msEnd ? t.start + 1 : t.start);
       const cy = top + rh / 2;
       const q = rh * 0.3;
-      chart.push({ k: 'poly', pts: [cx, cy - q, cx + q, cy, cx, cy + q, cx - q, cy], fill: t.inactive ? '#c5cbd6' : crit ? CRIT : INK, ax: cx, ay: cy });
-      chart.push({ k: 'text', x: cx + q + pad, y: top + baseY, text: fmt(t.start).slice(3, 9), size: size * 0.9, color: MUTED });
-      if (t.vertrag) paragraph(t, cx + q + pad * 2 + measure(fmt(t.start).slice(3, 9), size * 0.9), top);
+      chart.push({ k: 'poly', pts: [cx, cy - q, cx + q, cy, cx, cy + q, cx - q, cy], fill: t.inactive ? '#c5cbd6' : t.bar?.color ?? (crit ? CRIT : F.styles?.milestone?.color ?? INK), ax: cx, ay: cy });
+      if (texts) {
+        sideText(cx - q, cx + q, pad + (t.vertrag ? paraW : 0));
+        if (t.vertrag) paragraph(t, cx + q + pad * 0.6, top);
+      } else {
+        chart.push({ k: 'text', x: cx + q + pad, y: top + baseY, text: fmt(t.start).slice(3, 9), size: size * 0.9, color: MUTED });
+        if (t.vertrag) paragraph(t, cx + q + pad * 2 + measure(fmt(t.start).slice(3, 9), size * 0.9), top);
+      }
     } else {
       symbols.add('bar');
-      const color = t.inactive ? '#d5d9e0' : crit ? CRIT : input.color(t);
+      const color = t.inactive ? '#d5d9e0' : t.bar?.color ?? (crit ? CRIT : input.color(t));
       if (crit) symbols.add('critical');
+      const shape = t.bar?.shape ?? (crit ? F.styles?.critical?.shape : undefined) ?? (t.manual ? F.styles?.manual?.shape : undefined) ?? F.styles?.normal?.shape ?? 'bar';
+      // on paper a hatched bar is drawn as a frame
+      const open = shape === 'frame' || shape === 'hatch';
+      const barH = shape === 'thin' ? barH0 / 2 : barH0;
+      const barTop = shape === 'thin' ? barTop0 + barH0 / 4 : barTop0;
       const x1 = X(t.start);
       const x2 = X(t.finish + 1);
       const parts = validSplits(t).length ? workParts(t, taskCal(input.project, t)) : null;
@@ -314,8 +338,8 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
         chart.push({ k: 'seg', x1, y1: top + barTop + barH / 2, x2, y2: top + barTop + barH / 2, stroke: color, lw: 0.25, dash: [0.5, 0.6] });
         for (const part of parts) chart.push({ k: 'rect', x: X(part.start), y: top + barTop, w: Math.max(0.3, X(part.finish + 1) - X(part.start)), h: barH, fill: color, r: rh * 0.08 });
       } else {
-        chart.push({ k: 'rect', x: x1, y: top + barTop, w: Math.max(0.3, x2 - x1), h: barH, fill: color, r: rh * 0.08, ...(t.manual ? { stroke: '#2aa3a3', lw: 0.2 } : {}) });
-        if (t.percent > 0) chart.push({ k: 'rect', x: x1, y: top + barTop + barH * 0.36, w: (x2 - x1) * (t.percent / 100), h: barH * 0.28, fill: INK });
+        chart.push({ k: 'rect', x: x1, y: top + barTop, w: Math.max(0.3, x2 - x1), h: barH, fill: open ? '#ffffff' : color, r: rh * 0.08, ...(open ? { stroke: color, lw: 0.35 } : t.manual ? { stroke: '#2aa3a3', lw: 0.2 } : {}) });
+        if (t.percent > 0 && F.show?.progress !== false) chart.push({ k: 'rect', x: x1, y: top + barTop + barH * 0.36, w: (x2 - x1) * (t.percent / 100), h: barH * 0.28, fill: INK });
         // segment boundaries inside the bar, by working days
         if (t.segments && t.segments.length > 1) {
           let pt = cal.atOrAfter(t.start);
@@ -327,8 +351,8 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
         }
       }
       if (t.vertrag) paragraph(t, x2 + pad * 0.6, top);
-      if (t.resources) chart.push({ k: 'text', x: x2 + pad * 1.4 + (t.vertrag ? paraW : 0), y: top + baseY, text: t.resources, size: size * 0.9, color: MUTED });
-      if (t.deadline !== undefined) {
+      sideText(x1, x2, pad * 1.4 + (t.vertrag ? paraW : 0));
+      if (t.deadline !== undefined && F.show?.deadlines !== false) {
         symbols.add('deadline');
         const dx = X(t.deadline + 1);
         const q = rh * 0.16;

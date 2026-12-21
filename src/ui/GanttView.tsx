@@ -7,8 +7,10 @@ import type { LinkType, Task } from '../core/types';
 import { apply, getState, set, useApp } from '../store';
 import { actions, taskMenu } from './actions';
 import { buildRows } from './rows';
-import { BLANK_ROWS, ROW_H, TaskGrid } from './TaskGrid';
-import { firstDay, HEAD_H, makeScale, taskColor, TimeGrid, TimeHeader, type Scale } from './timescale';
+import { DrawingLayer } from './Drawings';
+import { barTexts, barTextValue, kindColor, KIND_COLOR, rowHeight, shapeOf } from './format';
+import { BLANK_ROWS, TaskGrid } from './TaskGrid';
+import { firstDay, HEAD_H, makeScale, taskColor, textOn, TimeGrid, TimeHeader, type Scale } from './timescale';
 import { useBarDrag } from './useBarDrag';
 
 /** Rows drawn above and below the visible part. */
@@ -21,8 +23,8 @@ interface Box {
 }
 
 /** Right-angled connector between two bars, with an arrow head at the successor. */
-export function linkPath(a: Box, b: Box, type: LinkType): { d: string; head: string } {
-  const mid = a.y + (b.y > a.y ? ROW_H / 2 : -ROW_H / 2);
+export function linkPath(a: Box, b: Box, type: LinkType, rowH = 30): { d: string; head: string } {
+  const mid = a.y + (b.y > a.y ? rowH / 2 : -rowH / 2);
   const arrow = (x: number, y: number, dir: 'r' | 'l' | 'd' | 'u') => {
     const s = 4.5;
     if (dir === 'r') return `${x},${y} ${x - s * 1.6},${y - s} ${x - s * 1.6},${y + s}`;
@@ -52,14 +54,23 @@ export function linkPath(a: Box, b: Box, type: LinkType): { d: string; head: str
   return { d: `M${a.x1},${a.y}H${a.x1 - 8}V${mid}H${b.x2 + 10}V${b.y}H${b.x2}`, head: arrow(b.x2, b.y, 'l') };
 }
 
+/** A straight line from the predecessor's end (or start) to the successor's start (or end). */
+export function straightLink(a: Box, b: Box, type: LinkType): { d: string; head: string } {
+  const x1 = type === 'FS' || type === 'FF' ? a.x2 : a.x1;
+  const x2 = type === 'FS' || type === 'SS' ? b.x1 : b.x2;
+  const ang = Math.atan2(b.y - a.y, x2 - x1);
+  const pt = (r: number, da: number) => `${(x2 - r * Math.cos(ang + da)).toFixed(1)},${(b.y - r * Math.sin(ang + da)).toFixed(1)}`;
+  return { d: `M${x1},${a.y}L${x2},${b.y}`, head: `${x2},${b.y} ${pt(8, 0.5)} ${pt(8, -0.5)}` };
+}
+
 /** Start and end of a bar in days; hours are a share of the working day `win` (from, to in minutes). */
 export function barSpan(t: Task, win: [number, number]): [number, number] {
   const f = (time: number | undefined, fallback: number) => (time === undefined ? fallback : Math.min(1, Math.max(0, (time - win[0]) / (win[1] - win[0]))));
   return [t.start + f(t.startTime, 0), t.finish + f(t.finishTime, 1)];
 }
 
-function barBox(t: Task, s: Scale, row: number, win: [number, number]): Box {
-  const y = row * ROW_H + ROW_H / 2;
+function barBox(t: Task, s: Scale, row: number, win: [number, number], rowH: number): Box {
+  const y = row * rowH + rowH / 2;
   if (!t.summary && t.duration === 0) {
     const cx = s.x(t.msEnd ? t.start + 1 : t.start);
     return { x1: cx - 7, x2: cx + 7, y };
@@ -81,7 +92,12 @@ export function GanttView() {
   );
   const compare = app.compareId === undefined ? undefined : p.terminstaende.find((t) => t.id === app.compareId);
   const compareMap = useMemo(() => new Map((compare?.tasks ?? []).map((t) => [t.id, t])), [compare]);
-  const scale = useMemo(() => makeScale(p, app.zoom, compare?.tasks), [p, app.zoom, compare]);
+  const F = p.format ?? {};
+  const ROW_H = rowHeight(p);
+  const scale = useMemo(() => makeScale(p, app.zoom, compare?.tasks, F.hideNonWorking ? cal : undefined), [p, app.zoom, compare, F.hideNonWorking, cal]);
+  /** A day moved by `delta` days of the scale: working days when the free ones are hidden. */
+  const shift = (d: number, delta: number) => (scale.compressed && delta ? Math.floor(scale.day(scale.x(d) + delta * scale.px + 0.01)) : d + delta);
+  const span = (a: number, b: number) => scale.x(b) - scale.x(a);
   const chartRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -189,8 +205,8 @@ export function GanttView() {
         const rect = svgRef.current?.getBoundingClientRect();
         const target = rect && rows[Math.floor((d.y - rect.top) / ROW_H)];
         if (target?.kind === 'task' && target.task.id !== d.id) actions.link2(d.id, target.task.id);
-      } else if (d.mode === 'move') apply((proj) => setStart(proj, d.id, t.start + d.delta));
-      else apply((proj) => setDurationByFinish(proj, d.id, t.finish + d.delta));
+      } else if (d.mode === 'move') apply((proj) => setStart(proj, d.id, shift(t.start, d.delta)));
+      else apply((proj) => setDurationByFinish(proj, d.id, shift(t.finish, d.delta)));
     },
     (id, e) => {
       const sel = getState().selection;
@@ -219,14 +235,18 @@ export function GanttView() {
     if (!getState().selection.includes(id)) set({ selection: [id] });
     set({ menu: { x: e.clientX, y: e.clientY, items: taskMenu() } });
   };
+  const linkStyle = F.links ?? 'angled';
+  const critColor = kindColor(p, 'critical') ?? KIND_COLOR.critical;
+  const hatches = new Set<string>();
   const addLinks = (t: Task, row: number) => {
+    if (linkStyle === 'none') return;
     for (const l of t.preds) {
       const pr = rowOf.get(l.pred);
       // a link is drawn when any part of it can be in view
       if (pr === undefined || Math.max(row, pr) < win.first || Math.min(row, pr) > win.last) continue;
       const pt = p.tasks.find((x) => x.id === l.pred);
       if (!pt) continue;
-      const { d, head } = linkPath(barBox(pt, scale, pr, hours), barBox(t, scale, row, hours), l.type);
+      const { d, head } = (linkStyle === 'straight' ? straightLink : linkPath)(barBox(pt, scale, pr, hours, ROW_H), barBox(t, scale, row, hours, ROW_H), l.type, ROW_H);
       const c = app.showCritical && t.critical && pt.critical;
       links.push(
         <g key={`${l.pred}-${t.id}`} className={`link${c ? ' crit' : ''}${t.inactive || pt.inactive ? ' inactive' : ''}`} onDoubleClick={() => set({ dialog: { type: 'link', pred: l.pred, succ: t.id } })}>
@@ -267,53 +287,77 @@ export function GanttView() {
     const dragging = drag?.id === t.id && drag.mode !== 'link' ? drag : null;
     const off = t.inactive ? ' inactive' : '';
     const base = compareMap.get(t.id);
-    const barY = top + (compare ? 6 : 8);
-    const barH = compare ? 11 : 14;
+    const ms = !t.summary && t.duration === 0;
+    const texts = barTexts(p, t);
+    const text = (pos: keyof typeof texts) => barTextValue(p, t, texts[pos]);
+    // room for texts above and below, and for the bar of the Terminstand
+    const padTop = texts.top ? 11 : 0;
+    const padBot = (texts.bottom ? 11 : 0) + (compare ? 9 : 0);
+    const avail = ROW_H - padTop - padBot;
+    const fullH = Math.max(5, Math.min(Math.round(ROW_H * 0.47), avail - (compare ? 4 : 6)));
+    const mid = top + padTop + avail / 2;
+    const shape = t.summary || ms ? 'bar' : shapeOf(p, t, !!crit);
+    const barH = shape === 'thin' ? Math.max(4, Math.round(fullH / 2)) : fullH;
+    const barY = mid - barH / 2;
     const tip = `${t.name}\n${fmt(t.start)} – ${fmt(t.finish)} · ${fmtDuration(t.duration, !!t.elapsed && !t.summary, !!t.estimated && !t.summary, t.summary ? undefined : t.durUnit, taskCal(p, t).perDay)}${t.vertrag ? `\n${t.vertrag === 'strafe' ? 'Vertragstermin mit Vertragsstrafe' : 'Vertragstermin'}` : ''}${t.warn ? `\n⚠ ${t.warn}` : ''}${t.gewerk ? `\nGewerk: ${t.gewerk}` : ''}${t.slack !== undefined && !t.summary ? `\nGesamtpuffer: ${t.slack}t` : ''}`;
+    // left and right edge of what is drawn, for the texts beside it
+    let edge: [number, number] = [0, 0];
 
     if (r.hit) bars.push(<rect key={`h${t.id}`} x={0} y={top} width={scale.width} height={ROW_H} className="row-hl" />);
     if (selected) bars.push(<rect key={`s${t.id}`} x={0} y={top} width={scale.width} height={ROW_H} className="row-sel" />);
 
     if (base) {
       // the saved Terminstand as a thin grey bar below
+      const by = top + ROW_H - (texts.bottom ? 11 : 0) - 10;
       if (!base.summary && base.duration === 0) {
         const cx = scale.x(base.msEnd ? base.start + 1 : base.start);
-        bars.push(<path key={`b${t.id}`} d={`M${cx},${top + 17}l5,5l-5,5l-5,-5z`} className="baseline-ms" />);
+        bars.push(<path key={`b${t.id}`} d={`M${cx},${by - 3}l5,5l-5,5l-5,-5z`} className="baseline-ms" />);
       } else {
-        bars.push(<rect key={`b${t.id}`} x={scale.x(base.start)} y={top + 20} width={Math.max(2, (base.finish + 1 - base.start) * scale.px)} height={5} rx={2} className="baseline" />);
+        bars.push(<rect key={`b${t.id}`} x={scale.x(base.start)} y={by} width={Math.max(2, span(base.start, base.finish + 1))} height={5} rx={2} className="baseline" />);
       }
     }
 
     if (t.summary) {
       const x1 = scale.x(t.start);
       const x2 = scale.x(t.finish + 1);
-      const y = top + 9;
+      const y = mid - 6;
+      const fill = t.bar?.color ?? (crit ? undefined : kindColor(p, 'summary'));
+      edge = [x1, x2];
       bars.push(
         <g key={t.id} className={`bar summary-bar${crit ? ' crit' : ''}${off}`} onPointerDown={(e) => begin(e, t.id, 'move', { draggable: false, linkable: true })} onContextMenu={(e) => openMenu(e, t.id)} onDoubleClick={() => set({ dialog: { type: 'task', id: t.id } })}>
           <title>{tip}</title>
-          <path d={`M${x1},${y}H${x2}V${y + 11}L${x2 - 6},${y + 6}H${x1 + 6}L${x1},${y + 11}Z`} />
-          {t.percent > 0 && <rect x={x1 + 6} y={y + 2} width={Math.max(0, (x2 - x1 - 12) * (t.percent / 100))} height={2} className="summary-progress" />}
+          <path d={`M${x1},${y}H${x2}V${y + 11}L${x2 - 6},${y + 6}H${x1 + 6}L${x1},${y + 11}Z`} style={fill ? { fill } : undefined} />
+          {t.percent > 0 && F.show?.progress !== false && <rect x={x1 + 6} y={y + 2} width={Math.max(0, (x2 - x1 - 12) * (t.percent / 100))} height={2} className="summary-progress" />}
         </g>,
       );
-    } else if (t.duration === 0) {
-      const cx = scale.x((t.msEnd ? t.start + 1 : t.start) + (dragging ? dragging.delta : 0));
-      const cy = top + ROW_H / 2;
+    } else if (ms) {
+      const cx = scale.x(shift(t.msEnd ? t.start + 1 : t.start, dragging ? dragging.delta : 0));
+      const cy = mid;
+      const r8 = Math.min(8, Math.max(5, fullH / 2 + 1));
+      const fill = onPath ?? t.bar?.color ?? (crit ? critColor : kindColor(p, 'milestone'));
+      edge = [cx - r8, cx + r8];
       bars.push(
         <g key={t.id} className={`bar milestone${crit ? ' crit' : ''}${selected ? ' selected' : ''}${off}`} onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} onContextMenu={(e) => openMenu(e, t.id)} onDoubleClick={() => set({ dialog: { type: 'task', id: t.id } })}>
           <title>{tip}</title>
-          <path d={`M${cx},${cy - 8}l8,8l-8,8l-8,-8z`} style={onPath ? { fill: onPath } : undefined} />
-          <text x={cx + 13} y={cy + 4} className="bar-label">
-            {fmt(t.start).slice(3, 9)}
-          </text>
+          <path d={`M${cx},${cy - r8}l${r8},${r8}l${-r8},${r8}l${-r8},${-r8}z`} style={fill ? { fill } : undefined} />
+          {!t.bar?.texts && !F.texts && (
+            <text x={cx + 13} y={cy + 4} className="bar-label">
+              {fmt(shift(t.start, dragging ? dragging.delta : 0)).slice(3, 9)}
+            </text>
+          )}
         </g>,
       );
     } else {
       const moveBy = dragging?.mode === 'move' ? dragging.delta : 0;
       const growBy = dragging?.mode === 'resize' ? dragging.delta : 0;
       const [from, to] = barSpan(t, hours);
-      const x = scale.x(from + moveBy);
-      const w = Math.max(3, (to - from + growBy) * scale.px);
-      const color = onPath ?? (crit ? '#d64545' : taskColor(t, p, app.colorBy));
+      const x = scale.x(moveBy ? shift(t.start, moveBy) + (from - t.start) : from);
+      const w = Math.max(3, moveBy ? span(from, to) : scale.x(growBy ? shift(t.finish, growBy) + (to - t.finish) : to) - x);
+      const color = onPath ?? t.bar?.color ?? (crit ? critColor : (t.manual ? kindColor(p, 'manual') : undefined) ?? taskColor(t, p, app.colorBy));
+      if (shape === 'hatch') hatches.add(color);
+      const fill = shape === 'hatch' ? `url(#hatch-${color.replace(/[^0-9a-zA-Z]/g, '')})` : shape === 'frame' ? 'var(--panel)' : color;
+      const body = shape === 'frame' || shape === 'hatch' ? { stroke: color, strokeWidth: 1.6 } : undefined;
+      edge = [x, x + w];
       // an interrupted task is drawn as its working stretches, joined by a dotted line
       const parts = validSplits(t).length && dragging?.mode !== 'resize' ? workParts(t, taskCal(p, t)) : null;
       // segment boundaries inside the bar, by working days
@@ -326,6 +370,12 @@ export function GanttView() {
           if (sx > x + 1 && sx < x + w - 1) seg.push(<line key={sg.id} x1={sx} x2={sx} y1={barY} y2={barY + barH} className="seg-line" />);
         });
       }
+      // total slack as a thin line behind the bar
+      if (F.show?.slack && !dragging && t.slack !== undefined && t.slack > 0 && t.percent < 100) {
+        const sx = scale.x(taskCal(p, t).add(t.finish + 1, Math.ceil(t.slack)));
+        if (sx > x + w) bars.push(<rect key={`sl${t.id}`} x={x + w} y={mid - 1.5} width={sx - x - w} height={3} className="slack-bar" style={{ fill: kindColor(p, 'slack') }}><title>{`Gesamtpuffer: ${t.slack}t`}</title></rect>);
+      }
+      const inside = text('inside');
       bars.push(
         <g key={t.id} className={`bar task-bar${selected ? ' selected' : ''}${t.manual ? ' manual' : ''}${off}`} onContextMenu={(e) => openMenu(e, t.id)} onDoubleClick={() => set({ dialog: { type: 'task', id: t.id } })}>
           <title>{tip}</title>
@@ -334,37 +384,52 @@ export function GanttView() {
               <line x1={x} x2={x + w} y1={barY + barH / 2} y2={barY + barH / 2} className="split-line" stroke={color} />
               <rect x={x} y={barY} width={w} height={barH} className="split-hit" onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} />
               {parts.map((part, i) => (
-                <rect key={i} x={scale.x(part.start + moveBy)} y={barY} width={Math.max(3, (part.finish + 1 - part.start) * scale.px)} height={barH} rx={3} fill={color} className="bar-body" onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} />
+                <rect key={i} x={scale.x(shift(part.start, moveBy))} y={barY} width={Math.max(3, span(part.start, part.finish + 1))} height={barH} rx={3} fill={fill} style={body} className="bar-body" onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} />
               ))}
             </>
           ) : (
-            <rect x={x} y={barY} width={w} height={barH} rx={3} fill={color} className="bar-body" onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} />
+            <rect x={x} y={barY} width={w} height={barH} rx={shape === 'thin' ? 2 : 3} fill={fill} style={body} className="bar-body" onPointerDown={(e) => begin(e, t.id, 'move', { linkable: true })} />
           )}
-          {t.percent > 0 && !parts && <rect x={x} y={barY + barH / 2 - 2} width={w * (t.percent / 100)} height={4} className="progress" pointerEvents="none" />}
+          {t.percent > 0 && !parts && F.show?.progress !== false && <rect x={x} y={barY + barH / 2 - 2} width={w * (t.percent / 100)} height={Math.min(4, barH)} className={`progress${shape === 'frame' || shape === 'hatch' ? ' on-light' : ''}`} style={shape === 'frame' || shape === 'hatch' ? { fill: color } : undefined} pointerEvents="none" />}
           {seg}
-          <rect x={x + w - 5} y={barY} width={7} height={barH} className="resize-handle" onPointerDown={(e) => begin(e, t.id, 'resize')} />
-          {t.resources && scale.px >= 4 && (
-            <text x={x + w + 8} y={top + ROW_H / 2 + 4} className="bar-label">
-              {t.resources}
+          {inside && shape === 'bar' && !parts && inside.length * 6.2 + 8 < w && (
+            <text x={x + 5} y={barY + barH / 2 + 3.5} className="bar-label inside" style={{ fill: textOn(color) }}>
+              {inside}
             </text>
           )}
+          <rect x={x + w - 5} y={barY} width={7} height={barH} className="resize-handle" onPointerDown={(e) => begin(e, t.id, 'resize')} />
           {dragging && (
-            <text x={x + w + 8} y={top + ROW_H / 2 + 4} className="bar-label drag-label">
-              {dragging.mode === 'move' ? fmt(t.start + moveBy) : fmt(t.finish + growBy)}
+            <text x={x + w + 8} y={mid + 4} className="bar-label drag-label">
+              {dragging.mode === 'move' ? fmt(shift(t.start, moveBy)) : fmt(shift(t.finish, growBy))}
             </text>
           )}
         </g>,
       );
-      if (t.deadline !== undefined) {
-        const dx = scale.x(t.deadline + 1);
-        bars.push(<path key={`d${t.id}`} d={`M${dx - 5},${top + 6}h10l-5,7z`} className={t.finish > t.deadline ? 'deadline missed' : 'deadline'}><title>{`Stichtag ${fmt(t.deadline)}`}</title></path>);
-      }
+    }
+    if (t.deadline !== undefined && !t.summary && (ms ? !!F.show?.deadlines : F.show?.deadlines !== false)) {
+      const dx = scale.x(t.deadline + 1);
+      const missed = t.finish > t.deadline;
+      bars.push(<path key={`d${t.id}`} d={`M${dx - 5},${mid - 9}h10l-5,7z`} className={missed ? 'deadline missed' : 'deadline'} style={missed ? undefined : { fill: kindColor(p, 'deadline') }}><title>{`Stichtag ${fmt(t.deadline)}`}</title></path>);
+    }
+
+    // texts around the bar
+    const mark = t.vertrag ? 12 : 0;
+    if (!dragging && scale.px >= 2) {
+      const custom = !!(t.bar?.texts ?? F.texts);
+      const right = ms && !custom ? '' : text('right');
+      const left = text('left');
+      const above = text('top');
+      const below = text('bottom');
+      if (right) bars.push(<text key={`tr${t.id}`} x={edge[1] + 8 + mark} y={mid + 4} className="bar-label">{right}</text>);
+      if (left) bars.push(<text key={`tl${t.id}`} x={edge[0] - 6} y={mid + 4} textAnchor="end" className="bar-label">{left}</text>);
+      if (above) bars.push(<text key={`tt${t.id}`} x={edge[0]} y={barY - 3} className="bar-label small">{above}</text>);
+      if (below) bars.push(<text key={`tb${t.id}`} x={edge[0]} y={barY + barH + 10} className="bar-label small">{below}</text>);
     }
 
     if (t.vertrag) {
-      const vx = scale.x(t.finish + 1) + (t.duration === 0 && !t.summary ? 56 : 4);
+      const vx = edge[1] + (ms && !(t.bar?.texts ?? F.texts) ? 49 : 4);
       bars.push(
-        <text key={`v${t.id}`} x={vx} y={top + 13} className={`vertrag-mark${t.vertrag === 'strafe' ? ' strafe' : ''}`}>
+        <text key={`v${t.id}`} x={vx} y={mid - 2} className={`vertrag-mark${t.vertrag === 'strafe' ? ' strafe' : ''}`}>
           §<title>{t.vertrag === 'strafe' ? 'Vertragstermin mit Vertragsstrafe' : 'Vertragstermin'}</title>
         </text>,
       );
@@ -382,7 +447,7 @@ export function GanttView() {
       const t = r.task;
       const top = row * ROW_H;
       let px = sx;
-      if (!t.summary && !t.inactive && t.duration > 0 && t.percent < 100 && (t.percent > 0 || t.start <= status)) px = scale.x(t.start) + (scale.x(t.finish + 1) - scale.x(t.start)) * (t.percent / 100);
+      if (!t.summary && !t.inactive && t.duration > 0 && t.percent < 100 && (t.percent > 0 || t.start <= status)) px = scale.x(t.start) + span(t.start, t.finish + 1) * (t.percent / 100);
       if (px !== sx) pts.push(`${sx},${top + 2}`, `${px},${top + ROW_H / 2}`, `${sx},${top + ROW_H - 2}`);
     });
     pts.push(`${sx},${Math.min(rows.length, win.last + 1) * ROW_H}`);
@@ -408,8 +473,9 @@ export function GanttView() {
     }
   }
 
+  const grid = F.grid ?? {};
   return (
-    <div className="gantt-view">
+    <div className="gantt-view" style={{ ['--row-h' as string]: `${ROW_H}px`, ['--row-font' as string]: `${F.fontSize ?? 13}px` }}>
       <div className="grid-pane" style={{ width: gridW }}>
         <div className="grid-scroll" ref={gridRef} onWheel={(e) => { if (chartRef.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) chartRef.current.scrollTop += e.deltaY; }}>
           <TaskGrid rows={rows} range={win} ensureRow={ensureRow} variance={variance} base={(t) => compareMap.get(t.id)} />
@@ -417,15 +483,24 @@ export function GanttView() {
       </div>
       <div className="splitter" onPointerDown={startSplit} />
       <div className="chart-pane" ref={chartRef} onScroll={onChartScroll}>
-        <TimeHeader scale={scale} cal={cal} />
-        <svg ref={svgRef} width={scale.width} height={height} className="chart" onPointerDown={() => set({ selection: [] })}>
-          <TimeGrid scale={scale} cal={cal} height={height} />
-          {rows.map((_, r) => (r < win.first || r > win.last ? null : <line key={r} x1={0} x2={scale.width} y1={(r + 1) * ROW_H - 0.5} y2={(r + 1) * ROW_H - 0.5} className="rowline" />))}
+        <TimeHeader scale={scale} cal={cal} tiers={F.tiers} />
+        <svg ref={svgRef} width={scale.width} height={height} className={`chart${app.draw ? ' drawing' : ''}`} onPointerDown={() => set({ selection: [], drawingSel: null })}>
+          <defs>
+            {[...hatches].map((c) => (
+              <pattern key={c} id={`hatch-${c.replace(/[^0-9a-zA-Z]/g, '')}`} width={5} height={5} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width={5} height={5} className="hatch-back" />
+                <rect width={2.2} height={5} fill={c} />
+              </pattern>
+            ))}
+          </defs>
+          <TimeGrid scale={scale} cal={cal} height={height} options={{ noShade: F.noShade, vertical: grid.vertical, today: grid.today }} />
+          {grid.rows !== false && rows.map((_, r) => (r < win.first || r > win.last ? null : <line key={r} x1={0} x2={scale.width} y1={(r + 1) * ROW_H - 0.5} y2={(r + 1) * ROW_H - 0.5} className="rowline" />))}
           {statusLine}
           {bars}
           <g className="links">{links}</g>
           {progress}
           {linkLine}
+          <DrawingLayer scale={scale} height={height} svgRef={svgRef} />
         </svg>
       </div>
     </div>

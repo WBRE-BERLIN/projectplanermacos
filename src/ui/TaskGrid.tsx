@@ -7,6 +7,7 @@ import { pauseDays, projectFinish } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
 import { CONSTRAINT_DE } from '../core/types';
 import { LIGHTS } from '../core/custom';
+import { rowHeight, textStyleOf } from './format';
 import { apply, DEFAULT_COLUMNS, getState, set, setColumns, useApp, type MenuItem } from '../store';
 import { actions, taskMenu } from './actions';
 import { commitCell, days, display, editText, fieldDef, FIELDS } from './fields';
@@ -14,7 +15,6 @@ import type { Row } from './rows';
 
 export { commitCell, FIELDS, TABLES } from './fields';
 
-export const ROW_H = 30;
 export const BLANK_ROWS = 25;
 export const ID_W = 40;
 
@@ -161,6 +161,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 export function TaskGrid({ rows, range, ensureRow, base, variance }: Props) {
   const app = useApp();
   const p = app.project;
+  const ROW_H = rowHeight(p);
   const columns = app.columns.filter((c) => fieldDef(c.key, p));
   const [cell, setCell] = useState({ row: 0, col: Math.max(0, columns.findIndex((c) => c.key === 'name')) });
   const [editing, setEditing] = useState<string | null>(null);
@@ -662,7 +663,7 @@ export function TaskGrid({ rows, range, ensureRow, base, variance }: Props) {
             <div
               key={t ? `t${t.id}` : `b${row}`}
               className={cls}
-              style={{ height: ROW_H }}
+              style={{ height: ROW_H, ...(t ? textStyleOf(p, t, !!t.critical && app.showCritical) : undefined) }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 if (t && !getState().selection.includes(t.id)) {

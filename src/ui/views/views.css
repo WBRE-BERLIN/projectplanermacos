@@ -1,0 +1,96 @@
+/* styles of Zeitachse, Kalender and Meilensteinplan */
+.v-bar { display: flex; align-items: center; gap: 8px; padding: 7px 12px; background: var(--head); border-bottom: 1px solid var(--line-strong); flex: none; flex-wrap: wrap; }
+.v-bar button { border: 1px solid var(--line-strong); background: var(--field); border-radius: 6px; padding: 3px 11px; }
+.v-bar button:hover:not(:disabled) { background: var(--accent-soft); }
+.v-bar strong { margin-right: 6px; }
+.v-note { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.v-seg { display: flex; margin-left: 8px; }
+.v-seg button { border-radius: 0; }
+.v-seg button:first-child { border-radius: 6px 0 0 6px; }
+.v-seg button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.v-seg button.on { background: var(--accent-soft); color: var(--accent-dark); font-weight: 600; }
+.v-select { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.v-select select { border: 1px solid var(--line-strong); border-radius: 6px; padding: 3px 6px; background: var(--field); color: var(--text); }
+
+/* Zeitachse */
+.tl-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--panel); }
+.tl-view.pane { flex: none; }
+.tl-body { flex: 1; overflow: auto; padding: 14px 0 6px; min-width: 0; }
+.tl-view.pane .tl-body { padding: 4px 0 0; }
+.tl-svg { display: block; user-select: none; }
+.tl-band { fill: var(--band); stroke: var(--line-strong); }
+.tl-tick { stroke: var(--line-strong); }
+.tl-tick.strong { stroke: var(--muted); }
+.tl-tick-text, .tl-end { font-size: 11px; fill: var(--muted); }
+.tl-end { font-weight: 600; fill: var(--text-2); }
+.tl-today { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.tl-bar { cursor: pointer; }
+.tl-bar rect { stroke: var(--panel); stroke-width: 1; }
+.tl-bar.sum rect { fill: var(--muted); }
+.tl-bar text { font-size: 11.5px; fill: var(--panel); pointer-events: none; }
+.tl-bar.sel rect { stroke: var(--ink); stroke-width: 2; }
+.tl-stone { cursor: pointer; }
+.tl-stone path { fill: var(--ink); stroke: var(--panel); }
+.tl-stone.crit path { fill: var(--crit); }
+.tl-stone.sel path { stroke: var(--accent); stroke-width: 2; }
+.tl-stone text { font-size: 11px; fill: var(--text); }
+.tl-stone .tl-date { fill: var(--muted); }
+.tl-lead { stroke: var(--line-strong); }
+
+/* Kalender */
+.cal-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--panel); }
+.cal-title { font-size: 15px; margin-left: 8px; min-width: 150px; }
+.cal-head { display: grid; grid-template-columns: 34px repeat(7, 1fr); flex: none; background: var(--head); border-bottom: 1px solid var(--line-strong); font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+.cal-head > div { padding: 4px 8px; border-right: 1px solid var(--line); overflow: hidden; white-space: nowrap; }
+.cal-kw { text-align: center; color: var(--muted); font-size: 11px; padding: 4px 0; background: var(--head); border-right: 1px solid var(--line); font-weight: 400; }
+.cal-grid { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.cal-week { flex: 1 0 128px; display: grid; grid-template-columns: 34px 1fr; border-bottom: 1px solid var(--line-strong); }
+.cal-grid.week .cal-week { flex: 1 0 auto; }
+.cal-days { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); min-width: 0; }
+.cal-day { border-right: 1px solid var(--line); padding: 3px 6px; position: relative; min-width: 0; overflow: hidden; }
+.cal-day.off { background: var(--nonwork); }
+.cal-day.holiday { background: var(--holiday); }
+.cal-day.out .cal-num { opacity: 0.4; }
+.cal-num { font-size: 11.5px; color: var(--text-2); }
+.cal-day.today .cal-num { background: var(--accent); color: var(--panel); border-radius: 9px; padding: 1px 7px; font-weight: 600; }
+.cal-hol { font-size: 10.5px; color: var(--muted); margin-left: 6px; white-space: nowrap; }
+.cal-more { position: absolute; left: 6px; bottom: 2px; font-size: 10.5px; color: var(--muted); cursor: help; }
+.cal-bar { position: absolute; border-radius: 4px; padding: 0 6px; font-size: 11.5px; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; background: var(--accent); color: var(--panel); }
+.cal-bar.sum { background: var(--muted); color: var(--panel); font-weight: 600; }
+.cal-bar.ms { background: none; color: var(--text); font-weight: 600; }
+.cal-bar.cut-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.cal-bar.cut-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.cal-bar.crit { box-shadow: inset 0 0 0 2px var(--crit); }
+.cal-bar.sel { box-shadow: 0 0 0 2px var(--ink); z-index: 1; }
+.cal-diamond { margin-right: 4px; color: var(--ink); }
+.cal-bar.ms.crit { box-shadow: none; }
+.cal-bar.ms.crit .cal-diamond { color: var(--crit); }
+
+/* Meilensteinplan */
+.ms-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--panel); }
+.ms-strip { flex: none; border-bottom: 1px solid var(--line-strong); overflow: hidden; }
+.ms-strip svg { display: block; }
+.ms-axis { stroke: var(--line-strong); }
+.ms-tick { font-size: 11px; fill: var(--muted); }
+.ms-base { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.ms-dot { cursor: pointer; }
+.ms-dot path { fill: var(--ink); stroke: var(--panel); }
+.ms-dot.done path { fill: var(--accent); }
+.ms-dot.late path, .ms-dot.crit path { fill: var(--crit); }
+.ms-dot.sel path { stroke: var(--ink); stroke-width: 2.5; }
+.ms-table { flex: 1; overflow: auto; }
+.ms-table table { width: 100%; border-collapse: collapse; }
+.ms-table th { position: sticky; top: 0; background: var(--head); text-align: left; font-size: 12px; font-weight: 600; color: var(--text-2); padding: 7px 10px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+.ms-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ms-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ms-table tbody tr { cursor: pointer; }
+.ms-table tbody tr:hover { background: var(--head); }
+.ms-table tbody tr.sel { background: var(--sel); }
+.ms-name { font-weight: 600; white-space: normal !important; }
+.ms-muted { color: var(--muted); }
+.ms-bad { color: var(--crit); font-weight: 600; }
+.ms-good { color: var(--accent-dark); font-weight: 600; }
+.ms-status { display: inline-block; border-radius: 10px; padding: 1px 10px; font-size: 11.5px; border: 1px solid var(--line-strong); color: var(--text-2); }
+.ms-status.done { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); }
+.ms-status.late { background: var(--crit); border-color: var(--crit); color: var(--panel); }
+.ms-status.crit { border-color: var(--crit); color: var(--crit); }

@@ -18,7 +18,7 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 | M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ (offen: Unterbrechungen im XML, Arbeitszeit je Wochentag, Nachweis an echten Plänen) |
 | M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ✅ |
 | M5 | Britz | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ✅ |
-| M6 | Schöneberg | Ansichten und Formatierung | Alle gängigen Ansichten, Balken und Zeitskala frei gestaltbar | ◐ |
+| M6 | Schöneberg | Ansichten und Formatierung | Alle gängigen Ansichten, Balken und Zeitskala frei gestaltbar | ✅ |
 | M7 | Westend | WBRE-Vorlage | Export im WBRE-Layout | ☐ |
 | M8 | Tegel | Ressourcen und Kosten | Kapazitäten, Auslastung, Kosten | ☐ |
 | M9 | Grunewald | SharePoint und Zusammenarbeit | Pläne liegen in SharePoint, mehrere arbeiten daran | ☐ |
@@ -249,31 +249,39 @@ Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt
 
 ---
 
-## M6 „Schöneberg“ – Ansichten und Formatierung
+## M6 „Schöneberg“ – Ansichten und Formatierung ✅
 
-**Gestalten**
-- ☐ Balkenarten: Aussehen nach Regeln (kritisch, Meilenstein, Sammelvorgang, manuell, Puffer, Stichtag)
-- ☐ Einzelne Balken formatieren; Text links, rechts, oben, unten, im Balken
-- ☐ Textarten und Schriftgrößen, Zeilenhöhe
-- ☐ Zeitskala mit drei Ebenen frei einstellen; arbeitsfreie Zeit ein-/ausblenden
-- ☐ Gitternetzlinien, Layout der Verknüpfungslinien
-- ☐ Puffer und Stichtage im Diagramm zeigen
-- ☐ Zeichnen: Textfelder, Pfeile, Markierungen im Diagramm
-- ☐ Dunkles Erscheinungsbild
+**Gestalten** (Reiter „Format“; das Format gehört zum Plan und wird mit ihm gespeichert)
+- ✅ Balkenarten: Farbe und Form für Vorgang, kritisch, manuell geplant, Meilenstein, Sammelvorgang, Puffer, Stichtag; Formen Balken, schmaler Balken, Rahmen, schraffiert
+- ✅ Einzelne Balken formatieren (Farbe, Form, eigene Texte); Text links, rechts, oben, unten, im Balken aus jedem Feld
+- ✅ Textarten (fett, kursiv, Farbe für Vorgänge, Sammelvorgänge, Meilensteine, kritische), Schriftgröße der Tabelle, Zeilenhöhe
+- ✅ Zeitskala mit einer bis drei Zeilen frei aus Jahr, Halbjahr, Quartal, Monat, Woche, Tag; arbeitsfreie Tage tönen, nicht tönen oder ganz ausblenden
+- ✅ Gitternetzlinien senkrecht (nach Zoom, keine oder je Einheit) und waagerecht, Heute-Linie; Verknüpfungslinien rechtwinklig, gerade oder aus
+- ✅ Gesamtpuffer als Linie hinter dem Balken, Stichtage und Fortschritt ein- und ausblenden
+- ◐ Zeichnen: Textfelder, Pfeile und Markierungen im Diagramm, am Datum verankert, verschieben, färben, löschen – offen: Größe nachträglich ändern, im Druck erscheinen
+- ✅ Dunkles Erscheinungsbild (hell, dunkel oder wie das System)
 
 **Weitere Ansichten**
-- ☐ Zeitachse (Übersichtsleiste über dem Plan)
-- ☐ Netzplandiagramm
-- ☐ Kalender
-- ☐ Vorgangsmaske und geteilte Ansicht (Details unten)
-- ☐ Meilensteinplan (nur Meilensteine und Sammelvorgänge)
-- ☐ Eigene Ansichten speichern (Tabelle, Filter, Gruppierung, Zoom) und zwischen Projekten übertragen
+- ✅ Zeitachse: eigenes Band mit den Vorgängen, die man hinzufügt (Rechtsklick → „Zur Zeitachse hinzufügen“), als Ansicht oder als Leiste über jeder Ansicht
+- ✅ Netzplandiagramm: Kästen je Vorgang, kritische rot, Meilensteine und Sammelvorgänge eigene Form, Zoom und Einpassen
+- ✅ Kalender: Monat und Woche, Feiertage, Vorgänge als Balken über die Tage
+- ✅ Vorgangsmaske und geteilte Ansicht: unten die Angaben zum markierten Vorgang mit Vorgängern und Nachfolgern, direkt änderbar
+- ✅ Meilensteinplan: Zeitleiste und Tabelle mit Vertragstermin, Stichtag, Status und Abweichung zum Terminstand
+- ✅ Eigene Ansichten speichern (Ansicht, Tabelle, Filter, Gruppierung, Sortierung, Zoom, Farben, Format) und als Datei an Kollegen weitergeben
 
 **Berichte**
-- ☐ Projektübersicht, kritische Vorgänge, verspätete Vorgänge, anstehende Vorgänge, Meilensteine
-- ☐ Dashboard mit Kennzahlen und Diagrammen
+- ✅ Projektübersicht, kritische Vorgänge, verspätete Vorgänge, anstehende Vorgänge, Meilensteine – mit Druck über den Systemdialog
+- ✅ Dashboard mit Kennzahlen, Status-Ring, Soll-Ist-Kurve, Fortschritt je Abschnitt, Vorgänge je Gewerk, nächste Meilensteine
 
 🏁 **Meilenstein M6 „Schöneberg“:** Jede in MS Project übliche Darstellung eines Plans lässt sich nachbauen.
+
+**Bekannte Grenzen von M6**
+- Balkenarten sind die sieben festen Arten; eigene Regeln („alle Vorgänge mit Attribut X“) gibt es nicht. Eine Schriftart lässt sich nicht wählen, nur Größe und Auszeichnung.
+- Die Zeitskala reicht bis zum Tag, nicht bis zur Stunde. Ausgeblendete freie Tage richten sich nach dem Projektkalender; beim Ziehen eines Balkens zählt dann der Arbeitstag.
+- Im Druck kommen an: Farben, Formen (schraffiert als Rahmen) und Texte links und rechts. Noch nicht: Texte oben, unten und im Balken, Zeilenhöhe, eigene Zeitskala, ausgeblendete freie Tage, Zeichnungen.
+- Zeitachse, Netzplan, Kalender und Meilensteinplan zeigen immer den ganzen Plan (kein Filter), lassen sich nicht bearbeiten (nur markieren und Vorgang öffnen) und haben keinen eigenen Druck. Im Netzplan lassen sich Kästen nicht von Hand verschieben.
+- Berichte drucken über den Druckdialog des Systems; ob das in der Mac-App funktioniert, ist nicht ausprobiert. Eigene Berichte zusammenstellen geht nicht.
+- Alles im Browser geprüft, nichts davon auf dem Mac.
 
 ---
 

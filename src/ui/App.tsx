@@ -3,9 +3,19 @@ import { fmt, today } from '../core/dates';
 import { projectFinish } from '../core/scheduler';
 import { isTauri } from '../files';
 import { useUpdater } from './updater';
-import { redo, set, setColumns, setTables, undo, useApp, ZOOMS, type ColorBy, type LaneGroup } from '../store';
+import { apply, redo, set, setColumns, setTables, setTheme, undo, useApp, ZOOMS, type ColorBy, type LaneGroup, type Theme } from '../store';
 import { actions } from './actions';
 import { LinkDialog, ProjectDialog, RecurringDialog, StaendeDialog, TaskDialog } from './Dialogs';
+import { CalendarView } from './views/CalendarView';
+import { MilestoneView } from './views/MilestoneView';
+import { NetworkView } from './views/NetworkView';
+import { ReportsView } from './views/ReportsView';
+import { TimelineView } from './views/TimelineView';
+import { TaskForm } from './TaskForm';
+import { applyView, BarFormatDialog, FormatDialog, ViewsDialog } from './FormatDialogs';
+import { DRAW_COLORS, editDrawingText, removeDrawing, setDrawing } from './Drawings';
+import { tidyFormat } from './format';
+import type { ChartFormat } from '../core/types';
 import { GanttView } from './GanttView';
 import { Icon } from './icons';
 import { LaneView } from './LaneView';
@@ -43,6 +53,9 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
   const app = useApp();
   const n = app.selection.length;
   const tab = app.ribbonTab;
+  const chartFmt = app.project.format ?? {};
+  const setFormat = (patch: Partial<ChartFormat>) => apply((q) => ({ ...q, format: tidyFormat({ ...q.format, ...patch }) }));
+  const drawing = app.drawingSel === null ? undefined : app.project.drawings?.find((d) => d.id === app.drawingSel);
   const sel = app.project.tasks.filter((t) => app.selection.includes(t.id));
   const allManual = sel.length > 0 && sel.every((t) => t.manual);
   const allOff = sel.length > 0 && sel.every((t) => t.inactive);
@@ -81,7 +94,7 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
   return (
     <div className="ribbon">
       <div className="tabs">
-        {['Datei', 'Vorgang', 'Projekt', 'Bau', 'Berichte', 'Ansicht'].map((t) => (
+        {['Datei', 'Vorgang', 'Projekt', 'Bau', 'Berichte', 'Ansicht', 'Format'].map((t) => (
           <button key={t} className={`tab${tab === t ? ' on' : ''}`} onClick={() => set({ ribbonTab: t })}>
             {t}
           </button>
@@ -92,6 +105,15 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
           </button>
           <button className={app.view === 'lanes' ? 'on' : ''} onClick={() => set({ view: 'lanes' })}>
             <Icon name="lanes" size={16} /> Bahnen
+          </button>
+          <button className={app.view === 'network' ? 'on' : ''} onClick={() => set({ view: 'network' })}>
+            <Icon name="network" size={16} /> Netzplan
+          </button>
+          <button className={app.view === 'calendar' ? 'on' : ''} onClick={() => set({ view: 'calendar' })}>
+            <Icon name="today" size={16} /> Kalender
+          </button>
+          <button className={app.view === 'reports' ? 'on' : ''} onClick={() => set({ view: 'reports' })}>
+            <Icon name="report" size={16} /> Berichte
           </button>
         </div>
       </div>
@@ -283,6 +305,18 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
         )}
         {tab === 'Berichte' && (
           <>
+            <Group title="Berichte">
+              <Btn big icon="report" label="Dashboard" title="Kennzahlen und Diagramme zum Stand des Projekts" active={app.view === 'reports' && app.report === 'dashboard'} onClick={() => set({ view: 'reports', report: 'dashboard' })} />
+              <Stack>
+                <Btn icon="project" label="Projektübersicht" onClick={() => set({ view: 'reports', report: 'overview' })} />
+                <Btn icon="critical" label="Kritische Vorgänge" onClick={() => set({ view: 'reports', report: 'critical' })} />
+                <Btn icon="history" label="Verspätete Vorgänge" onClick={() => set({ view: 'reports', report: 'late' })} />
+              </Stack>
+              <Stack>
+                <Btn icon="goto" label="Anstehende Vorgänge" onClick={() => set({ view: 'reports', report: 'upcoming' })} />
+                <Btn icon="milestone" label="Meilensteine" onClick={() => set({ view: 'reports', report: 'milestones' })} />
+              </Stack>
+            </Group>
             <Group title="Soll-Ist">
               <Btn big icon="history" label="Änderungsbericht" title="Was hat sich zwischen zwei Terminständen geändert: neu, entfallen, verschoben, Dauer geändert" onClick={() => actions.tool('changes')} />
               <Btn big icon="critical" label="Meilenstein-Trend" title="Meilenstein-Trendanalyse über alle Terminstände" onClick={() => actions.tool('trend')} />
@@ -315,6 +349,20 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
             <Group title="Vorgangsansichten">
               <Btn big icon="gantt" label="Gantt-Diagramm" active={app.view === 'gantt'} onClick={() => set({ view: 'gantt' })} />
               <Btn big icon="lanes" label="Bahnenansicht" title="Vorgänge nebeneinander, eine Zeile je Gewerk, Leistungsphase oder Bereich" active={app.view === 'lanes'} onClick={() => set({ view: 'lanes' })} />
+              <Stack>
+                <Btn icon="network" label="Netzplandiagramm" title="Vorgänge als Kästen, Verknüpfungen als Pfeile" active={app.view === 'network'} onClick={() => set({ view: 'network' })} />
+                <Btn icon="today" label="Kalender" title="Vorgänge im Monatskalender" active={app.view === 'calendar'} onClick={() => set({ view: 'calendar' })} />
+                <Btn icon="milestone" label="Meilensteinplan" title="Nur die Meilensteine, mit Stand und Abweichung" active={app.view === 'milestones'} onClick={() => set({ view: 'milestones' })} />
+              </Stack>
+              <Stack>
+                <Btn icon="timeline" label="Zeitachse" title="Der Plan auf einem Blick: ein Band mit den Vorgängen, die Sie zur Zeitachse hinzufügen" active={app.view === 'timeline'} onClick={() => set({ view: 'timeline' })} />
+                <label className="check small" title="Zeitachse über der Ansicht zeigen">
+                  <input type="checkbox" checked={app.paneTimeline} onChange={(e) => set({ paneTimeline: e.target.checked })} /> Zeitachse oben
+                </label>
+                <label className="check small" title="Geteilte Ansicht: unten die Angaben zum markierten Vorgang">
+                  <input type="checkbox" checked={app.paneForm} onChange={(e) => set({ paneForm: e.target.checked })} /> Vorgangsmaske unten
+                </label>
+              </Stack>
               <label className="rselect">
                 <span>Bahnen nach</span>
                 <select value={app.laneGroup} onChange={(e) => set({ laneGroup: e.target.value as LaneGroup, view: 'lanes' })}>
@@ -431,6 +479,27 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
                 </label>
               </Stack>
             </Group>
+            <Group title="Ansichten">
+              <label className="rselect">
+                <span>Eigene Ansicht</span>
+                <select
+                  aria-label="Eigene Ansicht"
+                  value=""
+                  onChange={(e) => {
+                    const v = app.views.find((x) => x.name === e.target.value);
+                    if (v) applyView(v);
+                  }}
+                >
+                  <option value="">{app.views.length ? 'Anwenden …' : '(noch keine)'}</option>
+                  {app.views.map((v) => (
+                    <option key={v.name} value={v.name}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Btn big icon="views" label="Ansichten verwalten" title="Die aktuelle Ansicht unter einem Namen speichern, wieder anwenden, als Datei weitergeben" onClick={() => set({ dialog: { type: 'views' } })} />
+            </Group>
             <Group title="Zoom">
               <Stack>
                 <Btn icon="zoomin" label="Vergrößern" disabled={app.zoom === ZOOMS[ZOOMS.length - 1]} onClick={() => actions.zoom(1)} />
@@ -454,6 +523,66 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
                   <option value="gewerk">Gewerk</option>
                   <option value="lph">Leistungsphase</option>
                   <option value="none">Einheitlich</option>
+                </select>
+              </label>
+            </Group>
+          </>
+        )}
+        {tab === 'Format' && (
+          <>
+            <Group title="Diagramm">
+              <Btn big icon="format" label="Diagramm formatieren" title="Balkenarten, Balkentexte, Textarten, Zeilenhöhe, Zeitskala, Gitternetz und Verknüpfungslinien" onClick={() => set({ dialog: { type: 'format' }, view: 'gantt' })} />
+              <Btn big icon="task" label="Balken formatieren" title="Farbe, Form und Texte nur für die markierten Vorgänge" disabled={!n} onClick={() => set({ dialog: { type: 'barFormat' } })} />
+            </Group>
+            <Group title="Anzeigen">
+              <Stack>
+                <label className="check small">
+                  <input type="checkbox" checked={app.showCritical} onChange={(e) => set({ showCritical: e.target.checked })} /> Kritische Vorgänge
+                </label>
+                <label className="check small" title="Gesamtpuffer als Linie hinter dem Balken">
+                  <input type="checkbox" checked={!!chartFmt.show?.slack} onChange={(e) => setFormat({ show: { ...chartFmt.show, slack: e.target.checked || undefined } })} /> Puffer
+                </label>
+                <label className="check small">
+                  <input type="checkbox" checked={chartFmt.show?.deadlines !== false} onChange={(e) => setFormat({ show: { ...chartFmt.show, deadlines: e.target.checked ? undefined : false } })} /> Stichtage
+                </label>
+              </Stack>
+              <Stack>
+                <label className="check small">
+                  <input type="checkbox" checked={chartFmt.show?.progress !== false} onChange={(e) => setFormat({ show: { ...chartFmt.show, progress: e.target.checked ? undefined : false } })} /> Fortschritt
+                </label>
+                <label className="check small" title="Zickzacklinie durch den Stand aller Vorgänge am Statusdatum">
+                  <input type="checkbox" checked={app.progressLine} onChange={(e) => set({ progressLine: e.target.checked })} /> Fortschrittslinie
+                </label>
+                <label className="check small" title="Wochenenden und Feiertage nehmen im Diagramm keinen Platz ein">
+                  <input type="checkbox" checked={!!chartFmt.hideNonWorking} onChange={(e) => setFormat({ hideNonWorking: e.target.checked || undefined })} /> Freie Tage ausblenden
+                </label>
+              </Stack>
+            </Group>
+            <Group title="Zeichnen">
+              <Stack>
+                <Btn icon="text" label="Textfeld" title="Im Diagramm klicken oder aufziehen" active={app.draw === 'text'} onClick={() => set({ draw: app.draw === 'text' ? null : 'text', view: 'gantt' })} />
+                <Btn icon="arrow" label="Pfeil" title="Im Diagramm vom Anfang zur Spitze ziehen" active={app.draw === 'arrow'} onClick={() => set({ draw: app.draw === 'arrow' ? null : 'arrow', view: 'gantt' })} />
+                <Btn icon="box" label="Markierung" title="Einen Bereich im Diagramm aufziehen, z. B. Winterpause oder Sperrzeit" active={app.draw === 'box'} onClick={() => set({ draw: app.draw === 'box' ? null : 'box', view: 'gantt' })} />
+              </Stack>
+              <Stack>
+                <div className="swatches" title="Farbe der markierten Zeichnung">
+                  {DRAW_COLORS.map((c) => (
+                    <button key={c} aria-label={`Farbe ${c}`} disabled={!drawing} className={drawing?.color === c ? 'on' : ''} style={{ background: c }} onClick={() => drawing && setDrawing(drawing.id, { color: c })} />
+                  ))}
+                </div>
+                <button className="rb" disabled={!drawing || drawing.kind === 'arrow'} onClick={() => drawing && editDrawingText(drawing.id)}>
+                  Text ändern …
+                </button>
+                <Btn icon="delete" label="Zeichnung löschen" disabled={!drawing} onClick={() => drawing && removeDrawing(drawing.id)} />
+              </Stack>
+            </Group>
+            <Group title="Erscheinungsbild">
+              <label className="rselect">
+                <span>Oberfläche</span>
+                <select aria-label="Erscheinungsbild" value={app.theme} onChange={(e) => setTheme(e.target.value as Theme)}>
+                  <option value="light">Hell</option>
+                  <option value="dark">Dunkel</option>
+                  <option value="auto">Wie das System</option>
                 </select>
               </label>
             </Group>
@@ -493,6 +622,17 @@ export function App() {
   const [find, setFind] = useState('');
 
   const findNext = (dir: 1 | -1) => actions.find(find, dir);
+
+  // light or dark, or whatever the system says
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const use = () => {
+      document.documentElement.dataset.theme = app.theme === 'dark' || (app.theme === 'auto' && mq?.matches) ? 'dark' : 'light';
+    };
+    use();
+    mq?.addEventListener?.('change', use);
+    return () => mq?.removeEventListener?.('change', use);
+  }, [app.theme]);
 
   useEffect(() => {
     document.title = `${app.dirty ? '• ' : ''}${app.fileName} – ProjectPlaner`;
@@ -567,7 +707,23 @@ export function App() {
         <div className="brand">ProjectPlaner</div>
       </div>
       <Ribbon updater={updater} />
-      <div className="main">{app.view === 'gantt' ? <GanttView /> : <LaneView />}</div>
+      <div className="main-col">
+        {app.paneTimeline && app.view !== 'timeline' && app.view !== 'reports' && (
+          <div className="pane-top">
+            <TimelineView pane />
+          </div>
+        )}
+        <div className="main">
+          {app.view === 'gantt' && <GanttView />}
+          {app.view === 'lanes' && <LaneView />}
+          {app.view === 'timeline' && <TimelineView />}
+          {app.view === 'network' && <NetworkView />}
+          {app.view === 'calendar' && <CalendarView />}
+          {app.view === 'milestones' && <MilestoneView />}
+          {app.view === 'reports' && <ReportsView />}
+        </div>
+        {app.paneForm && app.view !== 'reports' && <TaskForm />}
+      </div>
       <div className="status">
         <span>{leaves.length} Vorgänge</span>
         {app.filter !== 'all' && <span className="tag">{app.highlight ? 'Hervorgehoben' : 'Filter'}: {FILTERS.find(([k]) => k === app.filter)?.[1] ?? app.filter.replace(/^(gewerk|custom):/, '').replace(/^lph:/, 'LPH ')}</span>}
@@ -619,6 +775,9 @@ export function App() {
       {app.dialog?.type === 'calendar' && <CalendarDialog />}
       {app.dialog?.type === 'inspector' && <InspectorDialog key={app.dialog.id} id={app.dialog.id} />}
       {app.dialog?.type === 'templates' && <TemplatesDialog />}
+      {app.dialog?.type === 'format' && <FormatDialog />}
+      {app.dialog?.type === 'barFormat' && <BarFormatDialog />}
+      {app.dialog?.type === 'views' && <ViewsDialog />}
       {app.dialog?.type === 'tool' && <Tool name={app.dialog.name} other={app.dialog.other} />}
       {app.dialog?.type === 'prompt' && <PromptDialog key={app.dialog.title} {...app.dialog} />}
       <ContextMenu />

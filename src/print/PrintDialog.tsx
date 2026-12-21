@@ -25,10 +25,10 @@ export function PrintDialog() {
   const allKeys = useMemo(() => [...Object.keys(FIELDS), ...(p.customFields ?? []).map((f) => `cf:${f.id}`)].filter((k) => !NOT_PRINTED.includes(k)), [p.customFields]);
   const [s, setS] = useState<PrintSettings>(() => {
     const visible = app.columns.map((c) => c.key).filter((k) => !NOT_PRINTED.includes(k) && fieldDef(k, p));
-    const base = defaultSettings(p, app.view, visible);
+    const base = defaultSettings(p, app.view === 'lanes' ? 'lanes' : 'gantt', visible);
     if (!p.print) return base;
     const columns = p.print.columns.filter((k) => fieldDef(k, p) && !NOT_PRINTED.includes(k));
-    return { ...base, ...p.print, plankopf: { ...base.plankopf, ...p.print.plankopf }, view: app.view, columns: columns.length ? columns : visible };
+    return { ...base, ...p.print, plankopf: { ...base.plankopf, ...p.print.plankopf }, view: base.view, columns: columns.length ? columns : visible };
   });
   const [pageNo, setPageNo] = useState(0);
   const [zoom, setZoom] = useState(1);

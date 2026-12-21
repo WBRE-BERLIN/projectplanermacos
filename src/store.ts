@@ -2,10 +2,12 @@ import { useSyncExternalStore } from 'react';
 import { deserialize, newProject, serialize } from './core/ops';
 import { schedule } from './core/scheduler';
 import { hoaiTemplate } from './core/templates';
-import type { Project, Task } from './core/types';
+import type { ChartFormat, Project, Task } from './core/types';
 import type { CustomFilter, GroupBy } from './ui/rows';
 
-export type View = 'gantt' | 'lanes';
+export type View = 'gantt' | 'lanes' | 'timeline' | 'network' | 'calendar' | 'milestones' | 'reports';
+export type Report = 'dashboard' | 'overview' | 'critical' | 'late' | 'upcoming' | 'milestones';
+export type Theme = 'light' | 'dark' | 'auto';
 export type LaneGroup = 'gewerk' | 'lph' | 'summary' | 'bereich';
 export type ColorBy = 'gewerk' | 'lph' | 'none';
 export type Dialog =
@@ -22,6 +24,9 @@ export type Dialog =
   | { type: 'calendar' }
   | { type: 'inspector'; id: number }
   | { type: 'templates' }
+  | { type: 'format' }
+  | { type: 'barFormat' }
+  | { type: 'views' }
   /** the tools of the "Bau" and "Berichte" tabs; `other` is a second file to compare with */
   | { type: 'tool'; name: string; other?: { name: string; tasks: Task[] } }
   /** asks for one line of text; `ok` returns a message when the text is not acceptable */
@@ -38,6 +43,25 @@ export interface ColState {
 export interface SavedTable {
   name: string;
   columns: ColState[];
+}
+
+/** A named arrangement: which view, table, filter, grouping, zoom and chart format. */
+export interface SavedView {
+  name: string;
+  view: View;
+  columns: ColState[];
+  filter: string;
+  group: GroupBy;
+  sort: { key: string; dir: 1 | -1 } | null;
+  zoom: number;
+  colorBy: ColorBy;
+  showCritical: boolean;
+  laneGroup: LaneGroup;
+  paneTimeline: boolean;
+  paneForm: boolean;
+  format?: ChartFormat;
+  /** own filters the view needs, taken along when it is passed on */
+  customFilters?: CustomFilter[];
 }
 
 export interface MenuItem {
@@ -71,6 +95,16 @@ export interface AppState {
   /** Selected task ids. */
   selection: number[];
   view: View;
+  /** Which report the view "Berichte" shows. */
+  report: Report;
+  /** Panes around the main view: the "Zeitachse" above, the "Vorgangsmaske" below. */
+  paneTimeline: boolean;
+  paneForm: boolean;
+  theme: Theme;
+  /** Tool for drawing onto the Gantt chart, and the selected drawing. */
+  draw: 'text' | 'arrow' | 'box' | null;
+  drawingSel: number | null;
+  views: SavedView[];
   /** Pixels per day. */
   zoom: number;
   showCritical: boolean;
@@ -115,6 +149,8 @@ const AUTOSAVE_KEY = 'projectplaner.autosave';
 const COLUMNS_KEY = 'projectplaner.columns';
 const TABLES_KEY = 'projectplaner.tables';
 const FILTERS_KEY = 'projectplaner.filters';
+const VIEWS_KEY = 'projectplaner.views';
+const THEME_KEY = 'projectplaner.theme';
 
 function savedColumns(): ColState[] {
   try {
@@ -147,6 +183,26 @@ function remember(key: string, value: unknown) {
 export function setTables(tables: SavedTable[]) {
   remember(TABLES_KEY, tables);
   set({ tables });
+}
+
+export function setViews(views: SavedView[]) {
+  remember(VIEWS_KEY, views);
+  set({ views });
+}
+
+export function setTheme(theme: Theme) {
+  remember(THEME_KEY, theme);
+  set({ theme });
+}
+
+function savedTheme(): Theme {
+  try {
+    const t = JSON.parse(localStorage.getItem(THEME_KEY) ?? 'null');
+    if (t === 'light' || t === 'dark' || t === 'auto') return t;
+  } catch {
+    // fall through
+  }
+  return 'light';
 }
 
 export function setCustomFilters(customFilters: CustomFilter[]) {
@@ -183,6 +239,13 @@ function initial(): AppState {
     redo: [],
     selection: [],
     view: 'gantt',
+    report: 'dashboard',
+    paneTimeline: false,
+    paneForm: false,
+    theme: savedTheme(),
+    draw: null,
+    drawingSel: null,
+    views: saved<SavedView>(VIEWS_KEY),
     zoom: 8,
     showCritical: false,
     laneGroup: 'gewerk',

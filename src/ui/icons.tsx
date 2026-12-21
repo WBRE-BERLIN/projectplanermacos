@@ -43,6 +43,15 @@ const PATHS: Record<string, string> = {
   search: 'M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM13 13l4 4',
   print: 'M5.5 7V3h9v4M5.5 14H3V7h14v7h-2.5M5.5 11.5h9V17h-9z',
   excel: 'M3 4h14v12H3zM3 8h14M3 12h14M8 4v12',
+  network: 'M2.5 4h5v4h-5zM12.5 4h5v4h-5zM7.5 12h5v4h-5zM7.5 6h5M5 8v6h2.5M15 8v6h-2.5',
+  timeline: 'M2.5 8h15v4h-15zM6 8V5M11 12v3M14.5 8V5',
+  report: 'M4 3h12v14H4zM7 13v-3M10 13V7M13 13v-2',
+  format: 'M4 16l1-4 8-8 3 3-8 8zM11.5 5.5l3 3',
+  moon: 'M16 11.5A6.5 6.5 0 0 1 8.5 4a6.5 6.5 0 1 0 7.5 7.5z',
+  text: 'M4 5h12M10 5v11M7.5 16h5',
+  arrow: 'M4 16L16 4M9 4h7v7',
+  box: 'M3.5 5.5h13v9h-13z',
+  views: 'M3 4h6v5H3zM11 4h6v5h-6zM3 11h6v5H3zM11 11h6v5h-6z',
   today: 'M3.5 5h13v11.5h-13zM3.5 8.5h13M7 3v3.5M13 3v3.5M10 11v3',
 };
 

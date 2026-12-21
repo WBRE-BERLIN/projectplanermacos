@@ -1,8 +1,8 @@
 {
   "name": "projectplaner",
   "private": true,
-  "version": "0.8.4",
-  "codename": "Britz",
+  "version": "0.9.0",
+  "codename": "Schöneberg",
   "type": "module",
   "scripts": {
     "dev": "vite",

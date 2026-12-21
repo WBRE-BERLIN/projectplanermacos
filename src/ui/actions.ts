@@ -431,6 +431,15 @@ export function taskMenu(): MenuItem[] {
     { label: 'Vorgang unterbrechen …', disabled: n !== 1 || !!sel[0]?.summary || (sel[0]?.duration ?? 0) < 2, run: actions.split },
     { label: 'Zum Vorgang scrollen', hint: '⌘⇧F5', disabled: !n, run: () => actions.scrollTo() },
     { label: 'Vorgangsinspektor …', disabled: n !== 1, run: actions.inspect },
+    { label: 'Balken formatieren …', disabled: !n, run: () => set({ dialog: { type: 'barFormat' } }) },
+    {
+      label: sel.length > 0 && sel.every((t) => t.timeline) ? 'Von der Zeitachse entfernen' : 'Zur Zeitachse hinzufügen',
+      disabled: !n,
+      run: () => {
+        const on = !sel.every((t) => t.timeline);
+        apply((p) => ({ ...p, tasks: p.tasks.map((t) => (s.selection.includes(t.id) ? { ...t, timeline: on || undefined } : t)) }));
+      },
+    },
     { label: 'Informationen …', disabled: !n, run: actions.info },
   ];
 }
