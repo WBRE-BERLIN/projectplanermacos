@@ -8,6 +8,7 @@ name: Release
 #
 # Settings (Settings > Secrets and variables > Actions):
 #   variable UPDATE_FEED_URL             public address of the update folder, e.g. https://updates.example.org/projectplaner
+#                                        (without a folder, the upload folder is added)
 #   variable UPDATER_PUBLIC_KEY          public key from "npm run tauri signer generate"
 #   secret   TAURI_SIGNING_PRIVATE_KEY   private key from the same command (and ..._PASSWORD if one was set)
 #   variable UPDATE_FTP_DIR              folder for that address, relative to the FTP account's home (default projectplaner)
@@ -34,7 +35,8 @@ permissions:
   contents: write
 
 env:
-  UPDATE_FEED_URL: ${{ vars.UPDATE_FEED_URL }}
+  FEED_RAW: ${{ vars.UPDATE_FEED_URL }}
+  FEED_DIR: ${{ vars.UPDATE_FTP_DIR || 'projectplaner' }}
   UPDATER_PUBLIC_KEY: ${{ vars.UPDATER_PUBLIC_KEY }}
 
 jobs:
@@ -71,6 +73,13 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           PUBLISH: ${{ github.event_name == 'push' || github.ref_name == github.event.repository.default_branch }}
         run: |
+          # An address without a folder gets the folder the files are uploaded to.
+          UPDATE_FEED_URL="${FEED_RAW%/}"
+          if [[ "$UPDATE_FEED_URL" =~ ^https?://[^/]+$ ]]; then
+            UPDATE_FEED_URL="$UPDATE_FEED_URL/${FEED_DIR%/}"
+            echo "::notice::UPDATE_FEED_URL names no folder; using the upload folder: .../${FEED_DIR%/}"
+          fi
+          echo "UPDATE_FEED_URL=$UPDATE_FEED_URL" >> "$GITHUB_ENV"
           missing=()
           for v in UPDATE_FEED_URL UPDATER_PUBLIC_KEY TAURI_SIGNING_PRIVATE_KEY UPDATE_FTP_HOST UPDATE_FTP_USER UPDATE_FTP_PASSWORD; do
             if [[ -n "${!v}" ]]; then echo "ok       $v"; else echo "missing  $v"; missing+=("$v"); fi
