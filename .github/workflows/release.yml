@@ -186,7 +186,7 @@ jobs:
             SIG="$(cat "$B"/macos/*.app.tar.gz.sig)"
             URL="${UPDATE_FEED_URL%/}/$PKG"
             jq -n --arg v "$VERSION" --arg sig "$SIG" --arg url "$URL" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-              --arg notes "ProjectPlaner $VERSION${CODENAME:+ „$CODENAME“}" \
+              --arg notes "ProjectPlaner $VERSION${CODENAME:+ „${CODENAME}“}" \
               '{version: $v, notes: $notes, pub_date: $date, platforms: {"darwin-aarch64": {signature: $sig, url: $url}, "darwin-x86_64": {signature: $sig, url: $url}}}' \
               > releases/latest.json
           fi
@@ -201,7 +201,7 @@ jobs:
         if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION" "releases/ProjectPlaner_${VERSION}.dmg" --title "ProjectPlaner $VERSION${CODENAME:+ „$CODENAME“}" --generate-notes --target "$GITHUB_SHA"
+        run: gh release create "v$VERSION" "releases/ProjectPlaner_${VERSION}.dmg" --title "ProjectPlaner $VERSION${CODENAME:+ „${CODENAME}“}" --generate-notes --target "$GITHUB_SHA"
 
       # Packages first, the version list last, so an app never sees a list that points to a file not yet there.
       - name: Upload to the update storage
