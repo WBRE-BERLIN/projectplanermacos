@@ -1,3 +1,4 @@
+import { totals } from './resources';
 import { getCal, taskCal } from './calendar';
 import type { Cal } from './calendar';
 import { today, ymd } from './dates';
@@ -182,9 +183,12 @@ export function cashflow(p: Project): Cashflow {
     const { y, m } = ymd(d);
     perMonth.set(y * 12 + m - 1, (perMonth.get(y * 12 + m - 1) ?? 0) + amount);
   };
-  const has = (t: Task) => (t.cost ?? 0) > 0 && !t.inactive;
+  // fixed amounts and the cost of the resources; a summary counts only while nothing below it does
+  const sums = totals(p);
+  const own = (t: Task) => (t.inactive ? 0 : t.summary ? (t.cost ?? 0) : (sums.get(t.id)?.fixed ?? 0) + (sums.get(t.id)?.resCost ?? 0));
+  const has = (t: Task) => own(t) > 0;
   p.tasks.forEach((t, i) => {
-    const cost = t.cost ?? 0;
+    const cost = own(t);
     if (!has(t)) return;
     if (t.summary) {
       for (let k = i + 1; k < p.tasks.length && p.tasks[k].level > t.level; k++) if (has(p.tasks[k])) return;

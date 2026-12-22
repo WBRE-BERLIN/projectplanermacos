@@ -1,8 +1,8 @@
 {
   "name": "projectplaner",
   "private": true,
-  "version": "0.10.0",
-  "codename": "Westend",
+  "version": "0.11.0",
+  "codename": "Tegel",
   "type": "module",
   "scripts": {
     "dev": "vite",

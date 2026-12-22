@@ -429,7 +429,7 @@ export function TaskDialog({ id }: { id: number }) {
                 <option value="strafe">Vertragstermin mit Vertragsstrafe</option>
               </select>
             </Field>
-            <Field label="Kosten (Euro)" span={2}>
+            <Field label="Feste Kosten (Euro)" span={2}>
               <input type="number" min={0} step="any" disabled={original.summary} value={t.cost ?? ''} onChange={(e) => up({ cost: e.target.value === '' ? undefined : Math.max(0, +e.target.value) })} />
             </Field>
             <Field label="Wer ist am Zug?" span={2}>

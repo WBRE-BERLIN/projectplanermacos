@@ -247,6 +247,27 @@ export interface CalendarDef {
   hours?: [number, number][];
 }
 
+export type ResourceType = 'work' | 'material' | 'cost';
+
+/** A row of the resource table. Tasks name their resources in `Task.resources`, e.g. "Müller[50%]; Beton[20 m³]". */
+export interface Resource {
+  id: number;
+  name: string;
+  /** work: people and machines; material: by quantity; cost: an amount per assignment */
+  type: ResourceType;
+  initials?: string;
+  group?: string;
+  /** Capacity, 1 = one person full time; work resources only. */
+  maxUnits?: number;
+  /** Euro per hour (work) or per unit (material). */
+  rate?: number;
+  /** Euro each time the resource is assigned. */
+  perUse?: number;
+  /** Label of the unit of a material, e.g. "m³". */
+  unit?: string;
+  notes?: string;
+}
+
 export interface Gewerk {
   name: string;
   color: string;
@@ -261,6 +282,8 @@ export interface Terminstand {
   name: string;
   created: string;
   tasks: Task[];
+  /** The resource table as it was. */
+  resources?: Resource[];
   start: number;
   comment?: string;
   /** Why it was saved, e.g. "Monatsbericht 03/2027". */
@@ -281,6 +304,10 @@ export interface Project {
   gewerke: Gewerk[];
   terminstaende: Terminstand[];
   customFields?: CustomField[];
+  /** The resource table. */
+  resources?: Resource[];
+  /** Approved budget in Euro, to compare the cost of the plan with. */
+  budget?: number;
   calendars?: NamedCalendar[];
   /** Schedule backwards from `finish`: every task lies as late as possible. */
   fromFinish?: boolean;

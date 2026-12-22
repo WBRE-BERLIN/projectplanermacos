@@ -1,0 +1,64 @@
+/* "Ressource: Einsatz" with its chart, and the earned value dialog */
+.usage-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); }
+.usage-seg { display: inline-flex; }
+.usage-seg button { border-radius: 0; margin-left: -1px; }
+.usage-seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.usage-seg button:last-child { border-radius: 0 6px 6px 0; }
+.usage-seg button.on { background: var(--accent-soft); color: var(--accent-dark); font-weight: 600; }
+.usage-over-note { color: var(--crit); font-weight: 600; font-size: 12.5px; }
+.usage-empty { padding: 28px 24px; color: var(--text-2); max-width: 640px; line-height: 1.5; }
+
+.usage-scroll { flex: 1; min-height: 0; overflow: auto; }
+.usage-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.usage-table th, .usage-table td { border-right: 1px solid var(--grid); border-bottom: 1px solid var(--rowline); height: 26px; padding: 0 4px; text-align: right; white-space: nowrap; overflow: hidden; color: var(--text); }
+.usage-table thead th { position: sticky; top: 0; z-index: 2; background: var(--head); border-bottom: 1px solid var(--line-strong); height: 38px; font-weight: 600; text-align: center; font-size: 11.5px; color: var(--text-2); }
+.usage-table thead th small { display: block; font-size: 10.5px; font-weight: 400; color: var(--muted); }
+.usage-table .usage-name { position: sticky; left: 0; z-index: 1; background: var(--panel); text-align: left; text-overflow: ellipsis; }
+.usage-table .usage-sum { position: sticky; left: 260px; z-index: 1; background: var(--panel); border-right: 1px solid var(--line-strong); }
+.usage-table thead .usage-name, .usage-table thead .usage-sum { z-index: 3; background: var(--head); }
+.usage-cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.usage-cell span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.usage-cell em { font-style: normal; font-size: 10.5px; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 5px; flex: none; }
+.usage-twist { border: 0; background: none; width: 16px; padding: 0; color: var(--muted); cursor: pointer; flex: none; }
+.usage-res { cursor: pointer; }
+.usage-res td { font-weight: 600; background: var(--band); }
+.usage-res td.usage-name, .usage-res td.usage-sum { background: var(--band); }
+.usage-res.picked td.usage-name { box-shadow: inset 3px 0 0 var(--accent); }
+.usage-res.over td.usage-name span { color: var(--crit); }
+.usage-task td.usage-name { padding-left: 26px; }
+.usage-task { cursor: default; }
+.usage-task.sel td, .usage-task.sel td.usage-name, .usage-task.sel td.usage-sum { background: var(--sel); }
+.usage-table td.bad { color: var(--crit); background: var(--holiday); font-weight: 700; }
+.usage-table td.now, .usage-table th.now { box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent); }
+
+.usage-chart { flex: none; display: flex; border-top: 2px solid var(--line-strong); background: var(--panel); }
+.usage-chart-side { flex: none; box-sizing: border-box; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; border-right: 1px solid var(--line-strong); font-size: 12.5px; }
+.usage-chart-side select { border: 1px solid var(--line-strong); background: var(--field); color: var(--text); border-radius: 6px; padding: 3px 6px; }
+.usage-chart-side .muted { color: var(--muted); font-size: 11.5px; }
+.usage-legend { font-size: 11.5px; color: var(--text-2); }
+.usage-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 6px; vertical-align: -1px; }
+.usage-legend i:first-child { margin-left: 0; }
+.usage-legend i.ok, .usage-svg rect.ok { background: var(--link); fill: var(--link); }
+.usage-legend i.bad, .usage-svg rect.bad { background: var(--crit); fill: var(--crit); }
+.usage-chart-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+.usage-svg { display: block; }
+.usage-svg .rule { stroke: var(--grid); }
+.usage-svg .axis { stroke: var(--line-strong); }
+.usage-svg .cap { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.usage-svg .tick { font-size: 10px; fill: var(--muted); }
+.usage-svg .lab { font-size: 10px; fill: var(--muted); text-anchor: middle; }
+.usage-svg rect.now { fill: var(--accent-soft); }
+
+.ev-dialog { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ev-head { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; font-size: 13px; }
+.ev-head select, .ev-budget { border: 1px solid var(--line-strong); background: var(--field); color: var(--text); border-radius: 6px; padding: 4px 8px; }
+.ev-budget { width: 130px; text-align: right; }
+.ev-head .muted { color: var(--muted); }
+.ev-note { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.45; }
+.ev-scroll { max-height: 34vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.ev-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.ev-table th { position: sticky; top: 0; background: var(--head); text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line-strong); color: var(--text-2); }
+.ev-table td { text-align: right; padding: 4px 10px; border-bottom: 1px solid var(--rowline); white-space: nowrap; }
+.ev-table th:first-child, .ev-table td:first-child { text-align: left; white-space: normal; }
+.ev-table td.bad { color: var(--crit); }
+.ev-table td.good { color: var(--accent-dark); }

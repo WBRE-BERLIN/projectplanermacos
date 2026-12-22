@@ -1,3 +1,4 @@
+import { usageOf } from '../core/resources';
 import { useEffect, useRef, useState } from 'react';
 import { customField } from '../core/custom';
 import { fmt } from '../core/dates';
@@ -21,8 +22,9 @@ export const ID_W = 40;
 /** Columns whose value is calculated for a summary and cannot be typed there. */
 const COMPUTED = ['duration', 'start', 'finish', 'percent'];
 
-function Indicators({ t }: { t: Task }) {
+function Indicators({ t, over }: { t: Task; over?: boolean }) {
   const items: [string, string, string][] = [];
+  if (over) items.push(['👤', 'Überlastet: eine Ressource dieses Vorgangs ist an mindestens einem Tag über ihre Kapazität verplant', 'bad']);
   if (t.inactive) items.push(['⊘', 'Inaktiv: bleibt im Plan, rechnet aber nicht mit', 'off']);
   if (t.percent >= 100) items.push(['✓', 'Abgeschlossen', 'ok']);
   else if (t.actualStart !== undefined && !t.summary) items.push(['▸', `Begonnen am ${fmt(t.actualStart)}; der Anfang folgt den Verknüpfungen nicht mehr`, 'run']);
@@ -526,7 +528,7 @@ export function TaskGrid({ rows, range, ensureRow, base, variance }: Props) {
   const colX = (i: number) => ID_W + columns.slice(0, i).reduce((s, c) => s + c.width, 0);
 
   const cellContent = (t: Task, key: string, depth: number): React.ReactNode => {
-    if (key === 'info') return <Indicators t={t} />;
+    if (key === 'info') return <Indicators t={t} over={usageOf(p).over.has(t.id)} />;
     if (key === 'mode') {
       return t.summary ? null : (
         <button className="mode-btn" title={t.manual ? 'Manuell geplant – Klick: automatisch' : 'Automatisch geplant – Klick: manuell'} onClick={() => apply((proj) => updateTask(proj, t.id, { manual: !t.manual }))}>

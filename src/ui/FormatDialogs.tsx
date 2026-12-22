@@ -344,7 +344,7 @@ export function applyView(v: SavedView) {
   else set(patch);
 }
 
-const VIEW_DE: Record<SavedView['view'], string> = { gantt: 'Gantt-Diagramm', lanes: 'Bahnenansicht', timeline: 'Zeitachse', network: 'Netzplandiagramm', calendar: 'Kalender', milestones: 'Meilensteinplan', reports: 'Berichte' };
+const VIEW_DE: Record<SavedView['view'], string> = { resources: 'Ressource: Tabelle', usage: 'Ressource: Einsatz', gantt: 'Gantt-Diagramm', lanes: 'Bahnenansicht', timeline: 'Zeitachse', network: 'Netzplandiagramm', calendar: 'Kalender', milestones: 'Meilensteinplan', reports: 'Berichte' };
 
 function validView(v: unknown): v is SavedView {
   const x = v as SavedView;

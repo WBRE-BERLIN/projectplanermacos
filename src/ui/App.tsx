@@ -1,3 +1,7 @@
+import { AssignDialog } from './ResourceDialogs';
+import { EarnedValueDialog } from './views/UsageView';
+import { ResourceView } from './views/ResourceView';
+import { UsageView } from './views/UsageView';
 import { useEffect, useState } from 'react';
 import { fmt, today } from '../core/dates';
 import { projectFinish } from '../core/scheduler';
@@ -91,11 +95,16 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
       if (t) setColumns(t[1]);
     }
   };
+  const fixedTable = (name: string) => {
+    const t = TABLES.find(([n]) => n === name);
+    if (t) setColumns(t[1]);
+    set({ view: 'gantt' });
+  };
   const filtering = app.filter !== 'all' || Object.keys(app.colFilters).length > 0;
   return (
     <div className="ribbon">
       <div className="tabs">
-        {['Datei', 'Vorgang', 'Projekt', 'Bau', 'Berichte', 'Ansicht', 'Format'].map((t) => (
+        {['Datei', 'Vorgang', 'Ressource', 'Projekt', 'Bau', 'Berichte', 'Ansicht', 'Format'].map((t) => (
           <button key={t} className={`tab${tab === t ? ' on' : ''}`} onClick={() => set({ ribbonTab: t })}>
             {t}
           </button>
@@ -112,6 +121,9 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
           </button>
           <button className={app.view === 'calendar' ? 'on' : ''} onClick={() => set({ view: 'calendar' })}>
             <Icon name="today" size={16} /> Kalender
+          </button>
+          <button className={app.view === 'resources' || app.view === 'usage' ? 'on' : ''} onClick={() => set({ view: app.view === 'resources' ? 'usage' : 'resources' })} title="Ressourcentabelle; noch einmal klicken für den Einsatz">
+            <Icon name="views" size={16} /> Ressourcen
           </button>
           <button className={app.view === 'reports' ? 'on' : ''} onClick={() => set({ view: 'reports' })}>
             <Icon name="report" size={16} /> Berichte
@@ -218,6 +230,27 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
                 <Btn icon="split" label="Unterbrechen" title="Vorgang unterbrechen: eine Pause innerhalb des Vorgangs" disabled={n !== 1 || !!sel[0]?.summary || (sel[0]?.duration ?? 0) < 2} onClick={actions.split} />
                 <Btn icon="inactive" label={allOff ? 'Aktivieren' : 'Deaktivieren'} title="Inaktive Vorgänge bleiben im Plan, rechnen aber nicht mit" disabled={!n} active={allOff} onClick={() => actions.setInactive(!allOff)} />
               </Stack>
+            </Group>
+          </>
+        )}
+        {tab === 'Ressource' && (
+          <>
+            <Group title="Ansicht">
+              <Btn big icon="views" label="Ressource: Tabelle" title="Alle Ressourcen des Plans: Art, Kürzel, Gruppe, Kapazität, Kostensätze" active={app.view === 'resources'} onClick={() => set({ view: 'resources' })} />
+              <Btn big icon="report" label="Ressource: Einsatz" title="Wer arbeitet wann wie viel; Überlastung in Rot, darunter die Auslastung als Grafik" active={app.view === 'usage'} onClick={() => set({ view: 'usage' })} />
+            </Group>
+            <Group title="Zuordnungen">
+              <Btn big icon="link" label="Ressourcen zuordnen" title="Den markierten Vorgängen Ressourcen mit Einheiten zuordnen oder wegnehmen" disabled={!app.selection.length} onClick={() => set({ dialog: { type: 'assign' } })} />
+            </Group>
+            <Group title="Tabellen">
+              <Stack>
+                <Btn icon="fields" label="Tabelle: Arbeit" title="Vorgangstabelle mit Ressourcen, Arbeit und Ressourcenkosten" onClick={() => fixedTable('Arbeit')} />
+                <Btn icon="excel" label="Tabelle: Kosten" title="Vorgangstabelle mit festen Kosten, Ressourcenkosten und Gesamtkosten" onClick={() => fixedTable('Kosten')} />
+              </Stack>
+            </Group>
+            <Group title="Kosten">
+              <Btn big icon="excel" label="Mittelabfluss" title="Zahlungsplan aus festen Kosten und Ressourcenkosten" onClick={() => actions.tool('cashflow')} />
+              <Btn big icon="critical" label="Ertragswert" title="Ertragswertanalyse: Planwert, Ertragswert, Planabweichung und Budget" onClick={() => set({ dialog: { type: 'earned' } })} />
             </Group>
           </>
         )}
@@ -712,7 +745,7 @@ export function App() {
       </div>
       <Ribbon updater={updater} />
       <div className="main-col">
-        {app.paneTimeline && app.view !== 'timeline' && app.view !== 'reports' && (
+        {app.paneTimeline && app.view !== 'timeline' && app.view !== 'reports' && app.view !== 'resources' && app.view !== 'usage' && (
           <div className="pane-top">
             <TimelineView pane />
           </div>
@@ -725,8 +758,10 @@ export function App() {
           {app.view === 'calendar' && <CalendarView />}
           {app.view === 'milestones' && <MilestoneView />}
           {app.view === 'reports' && <ReportsView />}
+          {app.view === 'resources' && <ResourceView />}
+          {app.view === 'usage' && <UsageView />}
         </div>
-        {app.paneForm && app.view !== 'reports' && <TaskForm />}
+        {app.paneForm && app.view !== 'reports' && app.view !== 'resources' && app.view !== 'usage' && <TaskForm />}
       </div>
       <div className="status">
         <span>{leaves.length} Vorgänge</span>
@@ -808,6 +843,8 @@ export function App() {
       {app.dialog?.type === 'format' && <FormatDialog />}
       {app.dialog?.type === 'barFormat' && <BarFormatDialog />}
       {app.dialog?.type === 'views' && <ViewsDialog />}
+      {app.dialog?.type === 'assign' && <AssignDialog />}
+      {app.dialog?.type === 'earned' && <EarnedValueDialog />}
       {app.dialog?.type === 'tool' && <Tool name={app.dialog.name} other={app.dialog.other} />}
       {app.dialog?.type === 'prompt' && <PromptDialog key={app.dialog.title} {...app.dialog} />}
       <ContextMenu />

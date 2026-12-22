@@ -20,7 +20,7 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 | M5 | Britz | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ✅ |
 | M6 | Schöneberg | Ansichten und Formatierung | Alle gängigen Ansichten, Balken und Zeitskala frei gestaltbar | ✅ |
 | M7 | Westend | WBRE-Vorlage | Export im WBRE-Layout | ◐ |
-| M8 | Tegel | Ressourcen und Kosten | Kapazitäten, Auslastung, Kosten | ☐ |
+| M8 | Tegel | Ressourcen und Kosten | Kapazitäten, Auslastung, Kosten | ◐ |
 | M9 | Grunewald | SharePoint und Zusammenarbeit | Pläne liegen in SharePoint, mehrere arbeiten daran | ☐ |
 | M10 | Adlershof | Claude | Pläne erzeugen, prüfen und erklären lassen | ☐ |
 | M11 | Wannsee | Auslieferung Mac | Signierte App mit automatischen Updates | ◐ |
@@ -309,19 +309,27 @@ Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt
 
 ## M8 „Tegel“ – Ressourcen und Kosten
 
-- ◐ Ressourcennamen je Vorgang (als Text; werden beim MS-Project-Austausch übernommen)
-- ☐ Ressourcentabelle: Arbeit, Material, Kosten; Kürzel, Gruppe, maximale Einheiten, Kalender
-- ☐ Zuordnungen mit Einheiten und Arbeit; Dialog „Ressourcen zuordnen“
-- ☐ Ansichten: Ressource Tabelle, Ressource Einsatz, Vorgang Einsatz, Ressource Grafik, Teamplaner
-- ☐ Überlastung erkennen, Kapazitätsabgleich
+- ✅ Ressourcennamen je Vorgang in der Schreibweise von MS Project: „Müller[50%]; Kran; Beton[20 m³]“; neue Namen bekommen von selbst eine Zeile in der Ressourcentabelle
+- ✅ Ressourcentabelle: Arbeit, Material, Kosten; Kürzel, Gruppe, maximale Einheiten, Standardsatz, Kosten je Einsatz, Notiz – offen: Ressourcenkalender, Überstundensatz, Kostensatztabellen
+- ✅ Zuordnungen mit Einheiten; Dialog „Ressourcen zuordnen“ für mehrere Vorgänge – offen: Arbeit je Zuordnung von Hand ändern
+- ◐ Ansichten: Ressource Tabelle ✅, Ressource Einsatz ✅ (Tage, Wochen, Monate), Ressource Grafik ✅ – offen: Vorgang Einsatz, Teamplaner
+- ◐ Überlastung erkennen ✅ (Indikator am Vorgang, rot in Tabelle, Einsatz und Grafik) – offen: Kapazitätsabgleich
 - ☐ Arbeitsprofile
-- ☐ Vorgangsarten: feste Dauer, feste Arbeit, feste Einheiten; leistungsgesteuert (aus M3 hierher verschoben)
-- ☐ Ressourcenkalender (aus M3 hierher verschoben)
-- ◐ Kosten je Vorgang und Mittelabfluss (seit M5); offen: Kostensätze, feste Kosten, Budget
-- ☐ Ertragswertanalyse (Earned Value)
+- ☐ Vorgangsarten: feste Dauer, feste Arbeit, feste Einheiten; leistungsgesteuert. Bisher gilt immer: Arbeit = Dauer × Einheiten
+- ☐ Ressourcenkalender
+- ✅ Kosten: feste Kosten je Vorgang plus Ressourcenkosten (Arbeit × Satz, Material × Preis, Kosten je Einsatz); Spalten „Arbeit“, „Ressourcenkosten“, „Kosten“; Tabellen „Arbeit“ und „Kosten“; Mittelabfluss rechnet mit beidem; Budget des Projekts
+- ◐ Ertragswertanalyse: Budget, Planwert, Ertragswert, Planabweichung, SPI, gegen Terminstand oder Plan, mit Excel-Export – offen: Ist-Kosten und damit Kostenabweichung (CV, CPI)
+- ✅ MS-Project-Austausch: Ressourcen mit Art, Kürzel, Gruppe, Kapazität, Sätzen; Zuordnungen mit Einheiten
 - ☐ Gemeinsamer Ressourcenpool über mehrere Projekte; Anbindung an die WBRE-Kapazitätsplanung (eigen)
 
-🏁 **Meilenstein M8 „Tegel“:** Die Auslastung des Teams über alle laufenden Projekte ist sichtbar.
+🏁 **Meilenstein M8 „Tegel“:** Die Auslastung des Teams über alle laufenden Projekte ist sichtbar. *Erreicht für ein einzelnes Projekt; über mehrere Projekte erst mit dem Ressourcenpool.*
+
+**Bekannte Grenzen von M8 (Version 0.11.0)**
+- Die Spalte „Kosten“ heißt jetzt „Feste Kosten“; „Kosten“ ist die Summe mit den Ressourcenkosten. Pläne ohne Ressourcen rechnen wie bisher.
+- Arbeit verteilt sich gleichmäßig über die Arbeitstage des Vorgangs; Unterbrechungen bleiben frei.
+- Ein Terminstand merkt sich die Ressourcentabelle erst ab dieser Version; ältere Stände rechnen mit den heutigen Sätzen.
+- Der Einsatz zeichnet im Tagesraster jede Spalte; bei sehr langen Plänen kann das träge werden.
+- Neue Ansichten ohne eigenen Druck. Geprüft im Browser, nicht auf dem Mac und nicht im Austausch mit einem echten MS Project.
 
 ---
 

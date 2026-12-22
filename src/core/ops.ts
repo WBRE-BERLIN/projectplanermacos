@@ -348,6 +348,8 @@ export function addTerminstand(p: Project, name: string, meta: Pick<Terminstand,
     id,
     name: name.trim() || `Terminstand ${id}`,
     created: new Date().toISOString(),
+    // rates as they were, so that the cost of the saved state does not change later
+    resources: p.resources?.map((r) => ({ ...r })),
     tasks: p.tasks.map((t) => ({ ...t, preds: t.preds.map((l) => ({ ...l })), segments: t.segments?.map((s) => ({ ...s })) })),
     start: p.start,
     ...(meta.anlass ? { anlass: meta.anlass } : {}),

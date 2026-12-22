@@ -1,3 +1,4 @@
+import { syncResources, tidyAssignments } from './core/resources';
 import { useSyncExternalStore } from 'react';
 import { deserialize, newProject, serialize } from './core/ops';
 import { schedule } from './core/scheduler';
@@ -5,7 +6,7 @@ import { hoaiTemplate } from './core/templates';
 import type { ChartFormat, Project, Task } from './core/types';
 import type { CustomFilter, GroupBy } from './ui/rows';
 
-export type View = 'gantt' | 'lanes' | 'timeline' | 'network' | 'calendar' | 'milestones' | 'reports';
+export type View = 'gantt' | 'lanes' | 'timeline' | 'network' | 'calendar' | 'milestones' | 'reports' | 'resources' | 'usage';
 export type Report = 'dashboard' | 'overview' | 'critical' | 'late' | 'upcoming' | 'milestones';
 export type Theme = 'light' | 'dark' | 'auto';
 export type LaneGroup = 'gewerk' | 'lph' | 'summary' | 'bereich';
@@ -27,6 +28,8 @@ export type Dialog =
   | { type: 'format' }
   | { type: 'barFormat' }
   | { type: 'views' }
+  | { type: 'assign' }
+  | { type: 'earned' }
   /** the tools of the "Bau" and "Berichte" tabs; `other` is a second file to compare with */
   | { type: 'tool'; name: string; other?: { name: string; tasks: Task[] } }
   /** asks for one line of text; `ok` returns a message when the text is not acceptable */
@@ -316,7 +319,9 @@ export function set(patch: Partial<AppState>) {
 
 /** A change to the plan. Goes onto the undo stack. */
 export function apply(fn: (p: Project) => Project, patch: Partial<AppState> = {}) {
-  const next = fn(state.project);
+  const made = fn(state.project);
+  // names typed on tasks, by whatever way, get their row in the resource table
+  const next = made === state.project ? made : syncResources(made.resources !== state.project.resources ? tidyAssignments(made) : made);
   if (next === state.project) {
     if (Object.keys(patch).length) set(patch);
     return;
@@ -349,7 +354,7 @@ export function redo() {
 
 /** Replaces the whole plan, e.g. after opening a file. */
 export function load(project: Project, fileName: string, filePath?: string) {
-  const scheduled = schedule(project);
+  const scheduled = schedule(syncResources(project));
   // notes from an import (e.g. dates that differ from the file) outlive the rescheduling
   const notes = [...(project.warnings ?? []), ...(scheduled.warnings ?? [])];
   state = {

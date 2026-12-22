@@ -1,3 +1,4 @@
+import { formatAssign, hoursText, parseAssign, syncResources, totalsOf } from '../core/resources';
 import { customField, customText, parseCustom, setCustom } from '../core/custom';
 import { taskCal } from '../core/calendar';
 import { fmt, fmtDateTime, fmtDuration, fmtLong, parseDate, parseDateTime, parseDuration, parseDurationEx } from '../core/dates';
@@ -61,7 +62,10 @@ export const FIELDS: Record<string, Field> = {
   vertrag: { title: 'Vertragstermin', width: 116, editable: true, hint: 'leer, „Vertragstermin“ oder „Vertragsstrafe“' },
   rolle: { title: 'Rolle', width: 90, editable: true, hint: 'Bauherr, Planer, Firma oder Behörde' },
   beteiligter: { title: 'Beteiligter', width: 140, editable: true },
-  cost: { title: 'Kosten', width: 100, align: 'right', editable: true, hint: 'Betrag in Euro für Zahlungsplan und Mittelabfluss' },
+  cost: { title: 'Feste Kosten', width: 100, align: 'right', editable: true, hint: 'Fester Betrag in Euro, zusätzlich zu den Kosten der Ressourcen' },
+  totalCost: { title: 'Kosten', width: 104, align: 'right', hint: 'Feste Kosten plus Kosten der Ressourcen; bei Sammelvorgängen die Summe' },
+  resCost: { title: 'Ressourcenkosten', width: 120, align: 'right', hint: 'Arbeit × Kostensatz, Material × Preis, Kosten je Einsatz' },
+  work: { title: 'Arbeit', width: 90, align: 'right', hint: 'Stunden aller zugeordneten Ressourcen' },
   kg: { title: 'Kostengruppe', width: 100, hint: 'Kostengruppe nach DIN 276 des Gewerks' },
   firma: { title: 'Firma', width: 140, hint: 'Firma des Gewerks' },
 };
@@ -84,7 +88,8 @@ export const TABLES: [string, ColState[]][] = [
   ['Überwachung', cols('info', 'name', 'percent', 'start', 'finish', 'baseStart', 'baseFinish', 'varianceStart', 'variance')],
   ['Fortschritt', cols('info', 'name', 'percent', 'actualStart', 'actualFinish', 'actualDuration', 'remaining', 'duration', 'stoerung')],
   ['Vertrag und Beteiligte', cols('info', 'name', 'vertrag', 'rolle', 'beteiligter', 'gewerk', 'firma', 'start', 'finish', 'deadline')],
-  ['Kosten', cols('name', 'gewerk', 'kg', 'firma', 'cost', 'start', 'finish')],
+  ['Kosten', cols('name', 'gewerk', 'kg', 'firma', 'cost', 'resCost', 'totalCost', 'start', 'finish')],
+  ['Arbeit', cols('name', 'resources', 'work', 'duration', 'start', 'finish', 'resCost')],
   ['Einschränkungen', cols('name', 'duration', 'constraint', 'constraintDate', 'deadline', 'start', 'finish')],
 ];
 
@@ -108,6 +113,9 @@ export function display(t: Task, key: string, p: Project): string {
     case 'rolle': return t.rolle ?? '';
     case 'beteiligter': return t.beteiligter ?? '';
     case 'cost': return euro(t.cost);
+    case 'totalCost': { const x = totalsOf(p).get(t.id); return x && x.total ? euro(x.total) : ''; }
+    case 'resCost': { const x = totalsOf(p).get(t.id); return x && x.resCost ? euro(x.resCost) : ''; }
+    case 'work': { const x = totalsOf(p).get(t.id); return x && x.work ? hoursText(x.work) : ''; }
     case 'kg': return p.gewerke.find((g) => g.name === t.gewerk)?.kg ?? '';
     case 'firma': return p.gewerke.find((g) => g.name === t.gewerk)?.firma ?? '';
     case 'start': return p.showTime ? fmtDateTime(t.start, t.startTime) : fmt(t.start);
@@ -231,7 +239,8 @@ export function commitCell(p: Project, id: number, key: string, raw: string): Pr
       return updateTask(p, id, { preds: links });
     }
     case 'resources':
-      return updateTask(p, id, { resources: text });
+      // written back in one spelling; new names get a row in the resource table
+      return syncResources(updateTask(p, id, { resources: formatAssign(parseAssign(text), p.resources) }));
     case 'notes':
       return updateTask(p, id, { notes: text });
     case 'link':
@@ -282,7 +291,7 @@ export function fieldDef(key: string, p: Project): Field | undefined {
 }
 
 const DATE_KEYS = new Set(['start', 'finish', 'deadline', 'lateStart', 'lateFinish', 'created', 'constraintDate', 'actualStart', 'actualFinish']);
-const NUM_KEYS = new Set(['duration', 'percent', 'slack', 'freeSlack', 'startSlack', 'finishSlack', 'lph', 'level', 'priority', 'pause', 'cost', 'remaining', 'actualDuration', 'stoerung']);
+const NUM_KEYS = new Set(['duration', 'percent', 'slack', 'freeSlack', 'startSlack', 'finishSlack', 'lph', 'level', 'priority', 'pause', 'cost', 'totalCost', 'resCost', 'work', 'remaining', 'actualDuration', 'stoerung']);
 
 /** How a column compares: as a date, a number, or text. */
 export function kindOf(key: string, p: Project): 'date' | 'number' | 'text' {
@@ -296,6 +305,9 @@ export function kindOf(key: string, p: Project): 'date' | 'number' | 'text' {
 export function numeric(t: Task, key: string, p: Project): number | undefined {
   switch (key) {
     case 'pause': return pauseDays(t);
+    case 'totalCost': return totalsOf(p).get(t.id)?.total || undefined;
+    case 'resCost': return totalsOf(p).get(t.id)?.resCost || undefined;
+    case 'work': return totalsOf(p).get(t.id)?.work || undefined;
     case 'stoerung': return stoerDays(t);
     case 'actualDuration': return actualDuration(t);
     case 'remaining': return t.duration - actualDuration(t);

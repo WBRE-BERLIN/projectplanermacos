@@ -1,9 +1,10 @@
+import { assignments, formatAssign, syncResources, type AssignText } from './resources';
 import { XMLParser } from 'fast-xml-parser';
 import { getCal, holidays, cleanHours, DEFAULT_HOURS } from './calendar';
 import { fromIso, toIso, ymd } from './dates';
 import { blankTask, newProject } from './ops';
 import { schedule } from './scheduler';
-import type { CalendarException, ConstraintType, CustomField, CustomValue, LinkType, Project, Task } from './types';
+import type { CalendarException, ConstraintType, CustomField, CustomValue, LinkType, Project, Resource, Task } from './types';
 
 /**
  * Microsoft Project XML (MSPDI). MS Project opens and saves this format directly
@@ -143,10 +144,9 @@ export function exportMspdi(p: Project): string {
   }
   x.push('</Calendar></Calendars>');
 
-  // Resources, from the names typed into the resource column
-  const resIds = new Map<string, number>();
-  const namesOf = (t: Task) => t.resources.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
-  for (const t of p.tasks) for (const r of namesOf(t)) if (!resIds.has(r)) resIds.set(r, resIds.size + 1);
+  // Resources: the table, plus names that are only typed on tasks
+  const full = syncResources(p);
+  const resList = full.resources ?? [];
 
   x.push('<Tasks>');
   p.tasks.forEach((t, i) => {
@@ -222,17 +222,28 @@ export function exportMspdi(p: Project): string {
   x.push('</Tasks>');
 
   x.push('<Resources>');
-  for (const [name, uid] of resIds) x.push(`<Resource><UID>${uid}</UID><ID>${uid}</ID><Name>${esc(name)}</Name><Type>1</Type></Resource>`);
+  for (const r of resList) {
+    x.push(
+      `<Resource><UID>${r.id}</UID><ID>${r.id}</ID><Name>${esc(r.name)}</Name><Type>${r.type === 'material' ? 0 : r.type === 'cost' ? 2 : 1}</Type>` +
+        (r.initials ? `<Initials>${esc(r.initials)}</Initials>` : '') +
+        (r.group ? `<Group>${esc(r.group)}</Group>` : '') +
+        (r.type === 'material' && r.unit ? `<MaterialLabel>${esc(r.unit)}</MaterialLabel>` : '') +
+        (r.type === 'work' ? `<MaxUnits>${r.maxUnits ?? 1}</MaxUnits>` : '') +
+        `<StandardRate>${r.rate ?? 0}</StandardRate><StandardRateFormat>2</StandardRateFormat><CostPerUse>${r.perUse ?? 0}</CostPerUse>` +
+        (r.notes ? `<Notes>${esc(r.notes)}</Notes>` : '') +
+        '</Resource>',
+    );
+  }
   x.push('</Resources>');
   x.push('<Assignments>');
   let auid = 1;
-  for (const t of p.tasks) {
-    for (const r of namesOf(t)) {
-      x.push(
-        `<Assignment><UID>${auid++}</UID><TaskUID>${t.id}</TaskUID><ResourceUID>${resIds.get(r)}</ResourceUID><Units>1</Units>` +
-          `<Start>${startTime(t.start)}</Start><Finish>${endTime(t.finish)}</Finish></Assignment>`,
-      );
-    }
+  for (const a of assignments(full)) {
+    const t = a.task;
+    x.push(
+      `<Assignment><UID>${auid++}</UID><TaskUID>${t.id}</TaskUID><ResourceUID>${a.resource.id}</ResourceUID><Units>${a.resource.type === 'work' ? a.units : (a.qty ?? 1)}</Units>` +
+        (a.resource.type === 'work' ? `<Work>PT${Math.floor(a.work)}H${Math.round((a.work % 1) * 60)}M0S</Work>` : '') +
+        `<Cost>${Math.round(a.cost * 100) / 100}</Cost><Start>${startTime(t.start)}</Start><Finish>${endTime(t.finish)}</Finish></Assignment>`,
+    );
   }
   x.push('</Assignments>');
   x.push('</Project>');
@@ -303,16 +314,33 @@ export function importMspdi(xml: string): Project {
     }
   }
 
-  // Resources and assignments → names in the resource column
-  const resName = new Map<string, string>();
-  for (const r of asArray<any>(src.Resources?.Resource)) if (r.Name) resName.set(String(r.UID), String(r.Name));
-  const assigned = new Map<string, string[]>();
+  // Resources and assignments → the resource table and the text in the resource column
+  const resByUid = new Map<string, Resource>();
+  const numOf = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
+  for (const r of asArray<any>(src.Resources?.Resource)) {
+    const name = String(r.Name ?? '').replace(/[;[\]]/g, ' ').trim();
+    if (!name || [...resByUid.values()].some((o) => o.name.toLowerCase() === name.toLowerCase())) continue;
+    const type = String(r.Type) === '0' ? 'material' : String(r.Type) === '2' ? 'cost' : 'work';
+    const res: Resource = { id: resByUid.size + 1, name, type };
+    if (r.Initials) res.initials = String(r.Initials);
+    if (r.Group) res.group = String(r.Group);
+    if (type === 'work') res.maxUnits = numOf(r.MaxUnits) ?? 1;
+    if (type === 'material' && r.MaterialLabel) res.unit = String(r.MaterialLabel);
+    res.rate = numOf(r.StandardRate);
+    res.perUse = numOf(r.CostPerUse);
+    if (r.Notes) res.notes = String(r.Notes);
+    resByUid.set(String(r.UID), res);
+  }
+  if (resByUid.size) p.resources = [...resByUid.values()];
+  const assignedList = new Map<string, AssignText[]>();
   for (const a of asArray<any>(src.Assignments?.Assignment)) {
-    const name = resName.get(String(a.ResourceUID));
-    if (!name) continue;
-    const list = assigned.get(String(a.TaskUID)) ?? [];
-    if (!list.includes(name)) list.push(name);
-    assigned.set(String(a.TaskUID), list);
+    const res = resByUid.get(String(a.ResourceUID));
+    if (!res) continue;
+    const list = assignedList.get(String(a.TaskUID)) ?? [];
+    if (list.some((o) => o.name === res.name)) continue;
+    const units = numOf(a.Units) ?? 1;
+    list.push(res.type === 'work' ? { name: res.name, units } : { name: res.name, units: 1, qty: res.type === 'cost' ? (numOf(a.Cost) ?? 0) : units });
+    assignedList.set(String(a.TaskUID), list);
   }
 
   // custom fields of the file: Text, Number, Date and Flag columns that have a name of their own
@@ -399,7 +427,7 @@ export function importMspdi(xml: string): Project {
     if (String(s.Active) === '0') t.inactive = true;
     if (s.Priority !== undefined && Number.isFinite(+s.Priority) && +s.Priority !== 500) t.priority = +s.Priority;
     if (s.HyperlinkAddress) t.link = String(s.HyperlinkAddress);
-    t.resources = (assigned.get(String(s.UID)) ?? []).join('; ');
+    t.resources = formatAssign(assignedList.get(String(s.UID)) ?? [], p.resources);
     for (const l of asArray<any>(s.PredecessorLink)) {
       const pred = +l.PredecessorUID;
       if (!Number.isFinite(pred) || String(l.CrossProject) === '1') continue;
