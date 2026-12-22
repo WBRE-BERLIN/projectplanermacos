@@ -25,6 +25,7 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 | M10 | Adlershof | Claude | Pläne erzeugen, prüfen und erklären lassen | ☐ |
 | M11 | Wannsee | Auslieferung Mac | Signierte App mit automatischen Updates | ◐ |
 | M12 | Charlottenburg | Windows | Dieselbe App unter Windows, MS-Project-Lizenzen entfallen | ☐ |
+| M13 | Lichterfelde | Bau-Werkzeuge II | Plan prüfen, Risiko, Entscheidungen, Wochenplan, Kostenverfolgung | ◐ |
 
 ---
 
@@ -360,7 +361,7 @@ Braucht eine App-Registrierung in Entra ID.
 
 Braucht einen API-Schlüssel, der sicher auf dem Rechner abgelegt wird.
 
-- ☐ Terminplan aus einer Beschreibung erzeugen („Neubau Kita, 3 Geschosse, Baubeginn März“)
+- ☐ Terminplan aus einer Beschreibung erzeugen („Neubau Kita, 3 Geschosse, Baubeginn März“), auch aus Baubeschreibung oder Leistungsverzeichnis
 - ☐ Plan prüfen: fehlende Verknüpfungen, unrealistische Dauern, vergessene Gewerke, Vorgänge ohne Nachfolger
 - ☐ Verzug erklären: Welche Vorgänge treiben das Projektende, was lässt sich parallel legen?
 - ☐ Zusammenfassung für den Bauherrn aus dem Vergleich zweier Terminstände
@@ -397,6 +398,43 @@ Braucht einen API-Schlüssel, der sicher auf dem Rechner abgelegt wird.
 - ☐ Tastenkürzel und Dialoge nach Windows-Gewohnheit
 
 🏁 **Meilenstein M12 „Charlottenburg“:** MS Project wird im Büro nicht mehr gebraucht.
+
+---
+
+## M13 „Lichterfelde“ – Bau-Werkzeuge II (eigen)
+
+Ziel: Was Bauleitung, Generalplanung und Projektsteuerung im Alltag neben dem Terminplan führen – im Plan statt in Excel-Listen.
+
+**Prüfen und Risiko**
+- ✅ Plan prüfen: offene Enden, harte Termine, überlange Vorgänge, negativer und sehr hoher Puffer, Überlappungen, Verknüpfungen an Sammelvorgängen, fehlender Fortschritt, überlastete Ressourcen; je Befund die Vorgänge im Plan markieren; Wertung und Excel-Export
+- ✅ Terminrisiko: Drei-Punkt-Schätzung (Spalten „Dauer optimistisch“, „Dauer pessimistisch“ oder pauschale Spanne), Simulation des Projektendes, Endtermin mit 50, 80 und 90 % Sicherheit, Kritikalität je Vorgang
+- ✅ Schlechtwetter: Vorgänge als witterungsabhängig kennzeichnen, Schlechtwettertage je Monat ansetzen, Ausfall je Vorgang und Wirkung aufs Projektende, als Störung „Witterung“ eintragen – die vorbelegten Tage sind eine Annahme, keine Statistik
+- ✅ Störungen je Verursacher: Tage und Anteil am Projektende (Ergänzung zum Störungsbericht aus M4) – offen: Gegenüberstellung als eigener „ungestörter“ Plan zum Ausdrucken
+
+**Steuern**
+- ✅ Entscheidungen des Bauherrn: Kennzeichen je Vorgang, Liste mit „geplant am“, „spätestens am“ (Ende plus Puffer), was daran hängt; Filter auf die nächsten Wochen
+- ✅ Wochenplan (Last Planner): Zusagen je Woche, aus dem Plan übernehmen, abhaken, Gründe für Nichterfüllung, Anteil eingehaltener Zusagen über acht Wochen
+- ✅ Bausteine „Bemusterung und Bestellung“, „Bauteil mit langer Lieferzeit“, „Inbetriebnahme und Sachverständigenabnahmen“ – Dauern und Prüfungen sind Gerüste zum Anpassen
+- ☐ Warnliste „Bestellung überfällig“ über alle Lieferketten
+- ◐ Baustellenlogistik: Kran, Gerüst und Flächen lassen sich seit M8 als Ressourcen mit Kapazität führen und im Einsatz sehen – offen: eigener Belegungsplan, Anlieferfenster
+- ◐ Bauen im Bestand: Sperrzeiten und Zeitfenster gehen über Vorgangskalender (M3) – offen: Sperrzeiten je Bereich, Lärmfenster als fertige Kalender
+
+**Kosten und Honorar**
+- ✅ Kostenverfolgung je Gewerk und Kostengruppe nach DIN 276: Budget, Vergabe, Abgerechnet, Prognose, Abweichung, Abrechnungsstand, Vergleich mit den Kosten laut Terminplan
+- ✅ Honorarplan: Honorarsumme nach Leistungsphasen (Vorbelegung § 34 HOAI, Gebäude), Zahlungsplan je Monat aus den Zeiträumen der Phasen – fließt nicht in den Mittelabfluss
+- ☐ Stundenbudget je Leistungsphase und Mitarbeiter gegen den Verbrauch (braucht Ist-Stunden)
+
+**Behörden**
+- ☐ Fristen der Bauordnung Berlin (Vollständigkeitsprüfung, Bearbeitungsfrist) als Rechner wie bei VOB/A – erst nach Prüfung gegen den Gesetzestext
+
+🏁 **Meilenstein M13 „Lichterfelde“:** Baubesprechung, Bauherren-Jour-fixe und Kostenbericht lassen sich aus dem Plan heraus führen.
+
+**Bekannte Grenzen von M13 (Version 0.12.0)**
+- Geprüft im Browser und mit automatischen Tests; nicht auf dem Mac und nicht an echten WBRE-Projekten. Die Excel-Exporte der neuen Dialoge sind nur zum Teil ausprobiert.
+- Die Simulation nimmt unabhängige Vorgänge an und sagt nichts über Kosten; bei sehr großen Plänen bricht sie nach etwa 1,5 Sekunden ab und nennt die Zahl der Läufe.
+- Richtwerte der Plan-Prüfung sind Faustregeln, keine Norm.
+- Die neuen Kennzeichen (Entscheidung, witterungsabhängig, Schätzungen) und Listen (Zusagen, Kostenverfolgung, Honorar) stehen in der Plandatei; im MS-Project-Austausch gehen sie verloren.
+- Berichtsdialoge aus M4/M5 sind im dunklen Erscheinungsbild noch hell.
 
 ---
 

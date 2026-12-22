@@ -23,3 +23,6 @@
 .report-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .report-options { display: flex; flex-direction: column; gap: 10px; min-width: 460px; }
 .report-options label.check { display: flex; gap: 8px; align-items: center; }
+
+.report-note { color: #5d6875; font-size: 12px; }
+.cause-table { width: auto; min-width: 520px; }

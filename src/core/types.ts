@@ -187,6 +187,13 @@ export interface Task {
   /** Who has to act, and their name. */
   rolle?: Rolle;
   beteiligter?: string;
+  /** Three-point estimate in working days, for the schedule risk; `duration` is the likely value. */
+  optimistic?: number;
+  pessimistic?: number;
+  /** A decision the client has to take (also sampling, "Bemusterung"). */
+  entscheidung?: boolean;
+  /** Work that stops in bad weather. */
+  wetter?: boolean;
   /** Amount in Euro that falls due over the task, for the cash-flow plan. */
   cost?: number;
 
@@ -274,6 +281,24 @@ export interface Gewerk {
   /** Cost group after DIN 276, e.g. "330". */
   kg?: string;
   firma?: string;
+  /** Cost tracking in Euro: approved budget, contract sum, invoiced so far, and an own forecast. */
+  budget?: number;
+  vergabe?: number;
+  abgerechnet?: number;
+  prognose?: number;
+}
+
+/** A promise for one week of the site meeting ("Last Planner"): who does what, and whether it was kept. */
+export interface Zusage {
+  id: number;
+  /** Day number of the Monday of its week. */
+  week: number;
+  taskId?: number;
+  text: string;
+  wer: string;
+  done?: boolean;
+  /** Why it was not kept. */
+  grund?: string;
 }
 
 /** A saved schedule state (Terminstand) to compare against or to restore. */
@@ -306,6 +331,11 @@ export interface Project {
   customFields?: CustomField[];
   /** The resource table. */
   resources?: Resource[];
+  zusagen?: Zusage[];
+  /** Expected days of bad weather per month, January first; an assumption of the planner. */
+  wetterTage?: number[];
+  /** Fee plan: total fee in Euro and the share of each Leistungsphase in percent (index = LPH). */
+  honorar?: { summe: number; anteile: number[] };
   /** Approved budget in Euro, to compare the cost of the plan with. */
   budget?: number;
   calendars?: NamedCalendar[];

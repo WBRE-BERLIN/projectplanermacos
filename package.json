@@ -1,8 +1,8 @@
 {
   "name": "projectplaner",
   "private": true,
-  "version": "0.11.0",
-  "codename": "Tegel",
+  "version": "0.12.0",
+  "codename": "Lichterfelde",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -246,6 +246,8 @@ export function wegZeit(p: Project): WegZeit {
 
 export interface StoerungsReport {
   rows: { taskId: number; taskName: string; stoerung: Stoerung; endDelta: number }[];
+  /** The same, summed up per cause ("Verursacher"); '' = none named. */
+  byCause: { cause: string; count: number; days: number; endDelta: number }[];
   /** Working days the plan would end earlier without any disturbance. */
   totalDelta: number;
 }
@@ -265,7 +267,15 @@ export function stoerungsReport(p: Project): StoerungsReport {
     }
   }
   rows.sort((a, b) => a.stoerung.date - b.stoerung.date);
-  return { rows, totalDelta: rows.length ? without(() => false) : 0 };
+  // per cause: what the plan would gain if only the disturbances of this one had not happened
+  const causes = [...new Set(rows.map((r) => r.stoerung.cause?.trim() || ''))];
+  const byCause = causes
+    .map((cause) => {
+      const own = rows.filter((r) => (r.stoerung.cause?.trim() || '') === cause);
+      return { cause, count: own.length, days: own.reduce((n, r) => n + r.stoerung.days, 0), endDelta: without((_, y) => (y.cause?.trim() || '') !== cause) };
+    })
+    .sort((a, b) => b.endDelta - a.endDelta || b.days - a.days);
+  return { rows, byCause, totalDelta: rows.length ? without(() => false) : 0 };
 }
 
 // ---------- reporting progress ----------

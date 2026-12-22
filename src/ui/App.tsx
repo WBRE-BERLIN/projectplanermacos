@@ -1,3 +1,7 @@
+import { PlanCheckDialog } from './bau2/Check';
+import { EntscheidungenDialog, ZusagenDialog } from './bau2/Lean';
+import { HonorarDialog, KostenDialog, WetterDialog } from './bau2/Money';
+import { RiskDialog } from './bau2/Risk';
 import { AssignDialog } from './ResourceDialogs';
 import { EarnedValueDialog } from './views/UsageView';
 import { ResourceView } from './views/ResourceView';
@@ -332,8 +336,23 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
             <Group title="Abnahme">
               <Btn big icon="milestone" label="Abnahme und Gewährleistung" title="Abnahme, Mängelbeseitigung und Ende der Gewährleistung je Gewerk (VOB/B 4 Jahre, BGB 5 Jahre)" onClick={() => actions.tool('gewaehr')} />
             </Group>
-            <Group title="Geld">
-              <Btn big icon="excel" label="Mittelabfluss" title="Zahlungsplan aus den Kosten der Vorgänge: je Monat und als Summenkurve" onClick={() => actions.tool('cashflow')} />
+            <Group title="Prüfen und Steuern">
+              <Stack>
+                <Btn icon="critical" label="Plan prüfen" title="Plan-Prüfung: offene Enden, harte Termine, überlange Vorgänge, negative Puffer und mehr" onClick={() => actions.tool('check')} />
+                <Btn icon="report" label="Terminrisiko" title="Drei-Punkt-Schätzung und Simulation: mit welcher Sicherheit wird welcher Endtermin gehalten" onClick={() => actions.tool('risk')} />
+                <Btn icon="today" label="Schlechtwetter" title="Witterungsabhängige Vorgänge und der Ansatz für Schlechtwettertage" onClick={() => actions.tool('wetter')} />
+              </Stack>
+              <Stack>
+                <Btn icon="goto" label="Entscheidungen" title="Entscheidungen und Bemusterungen des Bauherrn: bis wann, was hängt daran" onClick={() => actions.tool('entscheidungen')} />
+                <Btn icon="views" label="Wochenplan" title="Zusagen der Firmen je Woche (Last Planner) und der Anteil eingehaltener Zusagen" onClick={() => actions.tool('zusagen')} />
+              </Stack>
+            </Group>
+            <Group title="Kosten und Honorar">
+              <Stack>
+                <Btn icon="excel" label="Mittelabfluss" title="Zahlungsplan aus den Kosten der Vorgänge: je Monat und als Summenkurve" onClick={() => actions.tool('cashflow')} />
+                <Btn icon="excel" label="Kostenverfolgung" title="Je Gewerk und Kostengruppe nach DIN 276: Budget, Vergabe, Abrechnung, Prognose" onClick={() => actions.tool('kosten276')} />
+                <Btn icon="project" label="Honorarplan" title="Honorar nach Leistungsphasen verteilen und als Zahlungsplan sehen" onClick={() => actions.tool('honorar')} />
+              </Stack>
             </Group>
           </>
         )}
@@ -645,6 +664,13 @@ function Tool({ name, other }: { name: string; other?: { name: string; tasks: im
     case 'wegzeit': return <WegZeitDialog onClose={onClose} />;
     case 'stoerungen': return <StoerungenDialog onClose={onClose} />;
     case 'update': return <UpdateProjectDialog onClose={onClose} />;
+    case 'check': return <PlanCheckDialog onClose={onClose} />;
+    case 'risk': return <RiskDialog onClose={onClose} />;
+    case 'zusagen': return <ZusagenDialog onClose={onClose} />;
+    case 'entscheidungen': return <EntscheidungenDialog onClose={onClose} />;
+    case 'honorar': return <HonorarDialog onClose={onClose} />;
+    case 'kosten276': return <KostenDialog onClose={onClose} />;
+    case 'wetter': return <WetterDialog onClose={onClose} />;
     default: return null;
   }
 }

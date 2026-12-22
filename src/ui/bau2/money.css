@@ -1,0 +1,37 @@
+.money .money-in { width: 104px; text-align: right; font: inherit; padding: 2px 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; font-variant-numeric: tabular-nums; }
+.money .money-in:hover { border-color: var(--line); }
+.money .money-in:focus { border-color: var(--accent); background: var(--field); outline: none; }
+.money .money-in.bad { border-color: var(--crit); }
+.money .money-in.wide { width: 180px; text-align: left; border-color: var(--line); background: var(--field); padding: 5px 8px; }
+.money .money-in::placeholder { color: var(--text-2); opacity: 0.75; }
+.money-table td { padding-top: 2px; padding-bottom: 2px; }
+.money-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.money-group td { background: var(--band); }
+.money-muted { color: var(--text-2); font-size: 12px; }
+.money-h { display: block; font-size: 12px; margin-bottom: 6px; }
+.money .report-bar label.check { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.money .report-bar .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.wetter-months { display: grid; grid-template-columns: repeat(12, minmax(48px, 1fr)); gap: 6px; margin-bottom: 4px; }
+.wetter-months label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--text-2); align-items: stretch; }
+.wetter-months .money-in { width: 100%; text-align: center; border-color: var(--line); background: var(--field); }
+.wetter-proposal { border: 1px solid var(--line); border-radius: 6px; padding: 10px; font-size: 12px; display: flex; flex-direction: column; gap: 8px; }
+.wetter-list { max-height: 90px; overflow: auto; color: var(--text-2); line-height: 1.5; }
+.money-link { border: none; background: none; color: var(--accent); cursor: pointer; padding: 0; font: inherit; }
+/* the shared report styles are light only; inside these dialogs they follow the theme */
+.money .report-sum span { background: var(--band); color: var(--text); }
+.money .report-sum span.bad { background: color-mix(in srgb, var(--crit) 18%, var(--panel)); color: var(--crit); }
+.money .report-sum span.good { background: var(--accent-soft); color: var(--accent-dark); }
+.money .report-scroll, .money .report-chart { border-color: var(--line); }
+.money .report-chart { background: var(--panel); }
+.money .report-chart text { fill: var(--text-2); }
+.money .report-chart line { stroke: var(--line); }
+.money .report-table th { background: var(--head); border-bottom-color: var(--line); color: var(--text); }
+.money .report-table td { border-bottom-color: var(--rowline); }
+.money .report-table tr.total td { border-top-color: var(--line-strong); }
+.money .report-table .later { color: var(--crit); }
+.money .report-table .earlier { color: var(--accent-dark); }
+.money .report-hint { background: var(--head); color: var(--text-2); }
+/* these tables need more room than the usual wide dialog */
+.backdrop .modal.wide:has(.money) { width: min(1140px, 96vw); }
+.money.report { min-width: 0; }
+.money .money-in { width: 96px; }

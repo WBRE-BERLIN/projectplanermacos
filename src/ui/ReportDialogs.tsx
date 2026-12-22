@@ -401,6 +401,9 @@ export function StoerungenDialog({ onClose }: { onClose: () => void }) {
       ['Nr.', 'Vorgang', 'Datum', 'Störung', 'Verursacher', 'Schreiben', 'Tage', 'Auswirkung auf das Projektende (Tage)'],
       ...r.rows.map((x): Cell[] => [nr(x.taskId), x.taskName, { day: x.stoerung.date }, x.stoerung.text, x.stoerung.cause ?? '', x.stoerung.ref ?? '', x.stoerung.days, x.endDelta]),
       [null, 'Alle Störungen zusammen', null, null, null, null, days, r.totalDelta],
+      [],
+      [null, 'Je Verursacher', null, null, 'Verursacher', 'Störungen', 'Tage', 'Anteil am Projektende (Tage)'],
+      ...r.byCause.map((c): Cell[] => [null, null, null, null, c.cause || 'ohne Angabe', c.count, c.days, c.endDelta]),
     ];
     void saveXlsx(rows, `${fileName} Störungen`, [6, 36, 12, 44, 18, 24, 8, 16]);
   };
@@ -415,6 +418,22 @@ export function StoerungenDialog({ onClose }: { onClose: () => void }) {
               <span>{r.rows.length} {r.rows.length === 1 ? 'Störung' : 'Störungen'}, {days} Arbeitstage</span>
               <span className={r.totalDelta > 0 ? 'bad' : ''}>Projektende ohne Störungen: {r.totalDelta === 0 ? 'unverändert' : `${r.totalDelta} Arbeitstage früher`} (jetzt {fmt(projectFinish(p))})</span>
             </div>
+            <table className="report-table cause-table">
+              <thead>
+                <tr><th>Verursacher</th><th className="num">Störungen</th><th className="num">Tage</th><th className="num" title="So viele Arbeitstage endete das Projekt früher, wenn es nur die Störungen dieses Verursachers nicht gäbe">Anteil am Projektende (Tage)</th></tr>
+              </thead>
+              <tbody>
+                {r.byCause.map((c) => (
+                  <tr key={c.cause}>
+                    <td>{c.cause || 'ohne Angabe'}</td>
+                    <td className="num">{c.count}</td>
+                    <td className="num">{c.days}</td>
+                    <td className={`num ${c.endDelta > 0 ? 'later' : ''}`}>{c.endDelta || 'keiner'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="report-note">Die Anteile je Verursacher müssen sich nicht zur Gesamtwirkung addieren: Störungen auf verschiedenen Wegen überlagern sich. Für einen Bauzeitnachweis ersetzt das nicht die baubetriebliche Einzelbetrachtung.</div>
             <div className="report-scroll">
               <table className="report-table">
                 <thead>

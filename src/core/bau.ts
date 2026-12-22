@@ -26,6 +26,7 @@ export interface BlockTask {
   constraintDate?: number;
   rolle?: Task['rolle'];
   vertrag?: Task['vertrag'];
+  entscheidung?: boolean;
 }
 
 /** Turns block rows into tasks with ids from `firstId`, at outline level `baseLevel`. */
@@ -43,6 +44,7 @@ function blockTasks(rows: BlockTask[], firstId: number, baseLevel: number, start
         bereich: r.bereich,
         rolle: r.rolle,
         vertrag: r.vertrag,
+        entscheidung: r.entscheidung || undefined,
         constraint: r.constraint ?? 'ASAP',
         constraintDate: r.constraintDate,
         preds: (r.preds ?? []).map(([k, type, lag]) => ({ pred: firstId + k, type: type ?? 'FS', lag: lag ?? 0 })),
@@ -287,6 +289,40 @@ export const BAUSTEINE: Baustein[] = [
     ],
   },
   {
+    id: 'lieferung',
+    name: 'Bauteil mit langer Lieferzeit',
+    description: 'Für Aufzug, Fassade, Lüftungsgeräte, Trafo und Ähnliches: Werkplanung, Freigabe, Fertigung, Lieferung, Montage. Dauern sind Platzhalter – bitte nach Angebot der Firma eintragen.',
+    tasks: [
+      { name: 'Bauteil mit Lieferzeit' },
+      { name: 'Auftrag erteilt', level: 1, dur: 0, lph: 7, rolle: 'Bauherr' },
+      { name: 'Werk- und Montageplanung', level: 1, dur: 20, lph: 8, rolle: 'Firma', preds: [[1]] },
+      { name: 'Prüfung und Freigabe der Werkplanung', level: 1, dur: 10, lph: 8, rolle: 'Planer', preds: [[2]] },
+      { name: 'Fertigung und Lieferzeit', level: 1, dur: 84, elapsed: true, lph: 8, rolle: 'Firma', preds: [[3]] },
+      { name: 'Anlieferung auf der Baustelle', level: 1, dur: 0, lph: 8, rolle: 'Firma', preds: [[4]] },
+      { name: 'Montage', level: 1, dur: 15, lph: 8, rolle: 'Firma', preds: [[5]] },
+    ],
+  },
+  {
+    id: 'inbetriebnahme',
+    name: 'Inbetriebnahme und Sachverständigenabnahmen',
+    description: 'Vom Einregulieren der Technik über die Prüfungen durch Sachverständige bis zur Übergabe. Welche Prüfungen nötig sind, regeln Baugenehmigung und Landesrecht – die Liste ist ein Gerüst.',
+    tasks: [
+      { name: 'Inbetriebnahme und Abnahmen' },
+      { name: 'Technische Anlagen fertig montiert', level: 1, dur: 0, lph: 8, rolle: 'Firma' },
+      { name: 'Einregulierung und Probebetrieb', level: 1, dur: 15, lph: 8, rolle: 'Firma', preds: [[1]] },
+      { name: 'Wirk-Prinzip-Prüfung (Zusammenwirken der Sicherheitstechnik)', level: 1, dur: 5, lph: 8, preds: [[2]] },
+      { name: 'Sachverständigenprüfung Brandmelde- und Alarmierungsanlage', level: 1, dur: 3, lph: 8, preds: [[2]] },
+      { name: 'Sachverständigenprüfung Lüftung und Entrauchung', level: 1, dur: 3, lph: 8, preds: [[2]] },
+      { name: 'Sachverständigenprüfung Sicherheitsbeleuchtung und Elektro', level: 1, dur: 3, lph: 8, preds: [[2]] },
+      { name: 'Prüfung der Aufzugsanlage', level: 1, dur: 2, lph: 8, preds: [[2]] },
+      { name: 'Mängel aus den Prüfungen beseitigen', level: 1, dur: 10, lph: 8, rolle: 'Firma', preds: [[3], [4], [5], [6], [7]] },
+      { name: 'Prüfberichte ohne wesentliche Mängel liegen vor', level: 1, dur: 0, lph: 8, preds: [[8]] },
+      { name: 'Anzeige der Nutzungsaufnahme, Bauzustandsbesichtigung', level: 1, dur: 10, lph: 8, rolle: 'Behörde', preds: [[9]] },
+      { name: 'Einweisung des Betreibers, Übergabe der Dokumentation', level: 1, dur: 5, lph: 8, preds: [[9]] },
+      { name: 'Übergabe an den Nutzer', level: 1, dur: 0, lph: 8, rolle: 'Bauherr', preds: [[10], [11]] },
+    ],
+  },
+  {
     id: 'abnahme',
     name: 'Abnahme mit Mängelbeseitigung',
     description: 'Vorbegehung, Abnahme, Mängelbeseitigung und Nachbegehung.',
@@ -297,6 +333,19 @@ export const BAUSTEINE: Baustein[] = [
       { name: 'Abnahme', level: 1, dur: 0, lph: 8, rolle: 'Bauherr', preds: [[2]] },
       { name: 'Mängelbeseitigung', level: 1, dur: 15, lph: 8, rolle: 'Firma', preds: [[3]] },
       { name: 'Nachbegehung, Mängel abgemeldet', level: 1, dur: 0, lph: 8, preds: [[4]] },
+    ],
+  },
+  {
+    id: 'bemusterung',
+    name: 'Bemusterung und Bestellung',
+    description: 'Muster vorlegen, Entscheidung des Bauherrn, Bestellung, Lieferzeit und Einbau. Die Entscheidung erscheint in der Entscheidungsliste.',
+    tasks: [
+      { name: 'Bemusterung' },
+      { name: 'Muster vorlegen', level: 1, dur: 10, lph: 8, rolle: 'Planer' },
+      { name: 'Entscheidung Bauherr', level: 1, dur: 0, lph: 8, rolle: 'Bauherr', entscheidung: true, preds: [[1, 'FS', 5]] },
+      { name: 'Bestellung', level: 1, dur: 3, lph: 8, rolle: 'Firma', preds: [[2]] },
+      { name: 'Lieferzeit', level: 1, dur: 42, elapsed: true, lph: 8, rolle: 'Firma', preds: [[3]] },
+      { name: 'Einbau', level: 1, dur: 5, lph: 8, rolle: 'Firma', preds: [[4]] },
     ],
   },
   {

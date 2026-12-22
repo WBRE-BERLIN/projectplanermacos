@@ -57,15 +57,19 @@ export const FIELDS: Record<string, Field> = {
   actualStart: { title: 'Akt. Anfang', width: 98, editable: true, hint: 'Tatsächlicher Anfang' },
   actualFinish: { title: 'Akt. Ende', width: 98, editable: true, hint: 'Tatsächliches Ende; schließt den Vorgang ab' },
   actualDuration: { title: 'Akt. Dauer', width: 86, align: 'right', hint: 'Bereits geleistete Arbeitstage' },
+  optimistic: { title: 'Dauer optimistisch', width: 124, align: 'right', editable: true, hint: 'Kürzeste Dauer in Arbeitstagen, für das Terminrisiko; leer = keine Schätzung' },
+  pessimistic: { title: 'Dauer pessimistisch', width: 128, align: 'right', editable: true, hint: 'Längste Dauer in Arbeitstagen, für das Terminrisiko; leer = keine Schätzung' },
   remaining: { title: 'Verbl. Dauer', width: 90, align: 'right', editable: true, hint: 'Verbleibende Arbeitstage' },
   stoerung: { title: 'Störungen', width: 86, align: 'right', hint: 'Arbeitstage, um die Störungen und Behinderungen den Vorgang verlängern' },
   vertrag: { title: 'Vertragstermin', width: 116, editable: true, hint: 'leer, „Vertragstermin“ oder „Vertragsstrafe“' },
   rolle: { title: 'Rolle', width: 90, editable: true, hint: 'Bauherr, Planer, Firma oder Behörde' },
   beteiligter: { title: 'Beteiligter', width: 140, editable: true },
+  entscheidung: { title: 'Entscheidung Bauherr', width: 140, editable: true, hint: 'Ja, wenn der Bauherr hier entscheiden oder bemustern muss; erscheint in der Entscheidungsliste' },
   cost: { title: 'Feste Kosten', width: 100, align: 'right', editable: true, hint: 'Fester Betrag in Euro, zusätzlich zu den Kosten der Ressourcen' },
   totalCost: { title: 'Kosten', width: 104, align: 'right', hint: 'Feste Kosten plus Kosten der Ressourcen; bei Sammelvorgängen die Summe' },
   resCost: { title: 'Ressourcenkosten', width: 120, align: 'right', hint: 'Arbeit × Kostensatz, Material × Preis, Kosten je Einsatz' },
   work: { title: 'Arbeit', width: 90, align: 'right', hint: 'Stunden aller zugeordneten Ressourcen' },
+  wetter: { title: 'Witterungsabhängig', width: 130, align: 'center', editable: true, hint: 'Ja oder leer: Arbeit, die bei Schlechtwetter ruht' },
   kg: { title: 'Kostengruppe', width: 100, hint: 'Kostengruppe nach DIN 276 des Gewerks' },
   firma: { title: 'Firma', width: 140, hint: 'Firma des Gewerks' },
 };
@@ -111,8 +115,12 @@ export function display(t: Task, key: string, p: Project): string {
     case 'stoerung': return stoerDays(t) ? days(stoerDays(t)) : '';
     case 'vertrag': return t.vertrag ? VERTRAG_DE[t.vertrag] : '';
     case 'rolle': return t.rolle ?? '';
+    case 'wetter': return t.wetter ? 'Ja' : '';
     case 'beteiligter': return t.beteiligter ?? '';
+    case 'entscheidung': return t.entscheidung ? 'Ja' : '';
     case 'cost': return euro(t.cost);
+    case 'optimistic': return t.summary ? '' : days(t.optimistic);
+    case 'pessimistic': return t.summary ? '' : days(t.pessimistic);
     case 'totalCost': { const x = totalsOf(p).get(t.id); return x && x.total ? euro(x.total) : ''; }
     case 'resCost': { const x = totalsOf(p).get(t.id); return x && x.resCost ? euro(x.resCost) : ''; }
     case 'work': { const x = totalsOf(p).get(t.id); return x && x.work ? hoursText(x.work) : ''; }
@@ -156,6 +164,7 @@ export function editText(t: Task, key: string, p: Project): string {
   if (key === 'actualStart') return t.actualStart === undefined ? '' : fmtLong(t.actualStart);
   if (key === 'actualFinish') return t.actualFinish === undefined ? '' : fmtLong(t.actualFinish);
   if (key === 'remaining') return `${t.duration - actualDuration(t)}t`;
+  if (key === 'optimistic' || key === 'pessimistic') return t[key] === undefined ? '' : `${String(t[key]).replace('.', ',')}t`;
   if (key === 'cost') return t.cost === undefined ? '' : String(t.cost).replace('.', ',');
   if (key === 'percent') return String(t.percent);
   const f = customField(p, key);
@@ -208,6 +217,8 @@ export function commitCell(p: Project, id: number, key: string, raw: string): Pr
       if (v === '' || v === 'nein') return updateTask(p, id, { vertrag: undefined });
       return updateTask(p, id, { vertrag: v.includes('straf') || v.includes('pön') ? 'strafe' : 'termin' });
     }
+    case 'wetter':
+      return updateTask(p, id, { wetter: /^(ja|j|x|1|wahr|true)$/i.test(text.trim()) || undefined });
     case 'rolle': {
       if (text === '') return updateTask(p, id, { rolle: undefined });
       const r = ROLLEN.find((x) => x.toLowerCase().startsWith(text.toLowerCase()));
@@ -215,6 +226,21 @@ export function commitCell(p: Project, id: number, key: string, raw: string): Pr
     }
     case 'beteiligter':
       return updateTask(p, id, { beteiligter: text || undefined });
+    case 'entscheidung': {
+      const v = text.trim().toLowerCase();
+      if (['', 'nein', 'n', '0', '-'].includes(v)) return updateTask(p, id, { entscheidung: undefined });
+      return ['ja', 'j', 'x', '1'].includes(v) ? updateTask(p, id, { entscheidung: true }) : 'Bitte „ja“ oder „nein“ eingeben.';
+    }
+    case 'optimistic':
+    case 'pessimistic': {
+      if (t.summary) return 'Die Dauer eines Sammelvorgangs ergibt sich aus seinen Teilvorgängen.';
+      if (text === '') return updateTask(p, id, { [key]: undefined });
+      const d = parseDuration(text);
+      if (d === undefined || d < 0) return 'Dauer nicht lesbar. Beispiel: 5t';
+      if (key === 'optimistic' && d > t.duration) return `Die optimistische Dauer kann nicht über der Dauer (${t.duration} t) liegen.`;
+      if (key === 'pessimistic' && d < t.duration) return `Die pessimistische Dauer kann nicht unter der Dauer (${t.duration} t) liegen.`;
+      return updateTask(p, id, { [key]: d });
+    }
     case 'cost': {
       if (text === '') return updateTask(p, id, { cost: undefined });
       const n = parseFloat(text.replace(/[€\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
@@ -291,7 +317,7 @@ export function fieldDef(key: string, p: Project): Field | undefined {
 }
 
 const DATE_KEYS = new Set(['start', 'finish', 'deadline', 'lateStart', 'lateFinish', 'created', 'constraintDate', 'actualStart', 'actualFinish']);
-const NUM_KEYS = new Set(['duration', 'percent', 'slack', 'freeSlack', 'startSlack', 'finishSlack', 'lph', 'level', 'priority', 'pause', 'cost', 'totalCost', 'resCost', 'work', 'remaining', 'actualDuration', 'stoerung']);
+const NUM_KEYS = new Set(['duration', 'percent', 'slack', 'freeSlack', 'startSlack', 'finishSlack', 'lph', 'level', 'priority', 'pause', 'cost', 'totalCost', 'resCost', 'work', 'optimistic', 'pessimistic', 'remaining', 'actualDuration', 'stoerung']);
 
 /** How a column compares: as a date, a number, or text. */
 export function kindOf(key: string, p: Project): 'date' | 'number' | 'text' {
@@ -311,6 +337,8 @@ export function numeric(t: Task, key: string, p: Project): number | undefined {
     case 'stoerung': return stoerDays(t);
     case 'actualDuration': return actualDuration(t);
     case 'remaining': return t.duration - actualDuration(t);
+    case 'optimistic': return t.optimistic;
+    case 'pessimistic': return t.pessimistic;
     case 'priority': return t.priority ?? 500;
     case 'constraintDate': return t.constraint === 'ASAP' || t.constraint === 'ALAP' ? undefined : t.constraintDate;
   }
@@ -326,7 +354,7 @@ export function numeric(t: Task, key: string, p: Project): number | undefined {
 /** Reads text typed for a comparison with a date or number column. */
 export function parseNumeric(key: string, p: Project, text: string): number | undefined {
   if (kindOf(key, p) === 'date') return parseDate(text);
-  if (['duration', 'slack', 'freeSlack', 'startSlack', 'finishSlack', 'pause', 'remaining', 'actualDuration', 'stoerung'].includes(key)) return parseDuration(text);
+  if (['duration', 'slack', 'freeSlack', 'startSlack', 'finishSlack', 'pause', 'remaining', 'actualDuration', 'stoerung', 'optimistic', 'pessimistic'].includes(key)) return parseDuration(text);
   const n = parseFloat(text.replace('%', '').replace(',', '.'));
   return Number.isFinite(n) ? n : undefined;
 }

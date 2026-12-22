@@ -1,0 +1,13 @@
+.check-list { max-height: 54vh; }
+.check-item { padding: 8px 10px; border-bottom: 1px solid var(--rowline, #eef0f3); }
+.check-head { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.check-head button { margin-left: auto; }
+.check-twist { width: 12px; color: var(--text-2, #5d6875); }
+.check-count { color: var(--text-2, #5d6875); font-size: 12px; }
+.check-badge { font-size: 11px; border-radius: 9px; padding: 1px 8px; background: #eef2f6; color: #374151; }
+.check-badge.bad { background: #fde8e6; color: #a3261c; }
+.check-badge.warn { background: #fdf1d8; color: #8a5a00; }
+.check-why, .check-note { color: var(--text-2, #5d6875); font-size: 12px; margin: 3px 0 4px 20px; }
+.check-note { margin-left: 0; }
+.report.check { min-width: 0; }
+.check-head b { min-width: 0; }

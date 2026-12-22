@@ -1,0 +1,38 @@
+.modal.wide:has(.lean) { width: min(940px, 96vw); }
+.lean { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lean-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.lean-bar .grow { flex: 1; }
+.lean-bar select, .lean-table select, .lean-table input[type='text'] { border: 1px solid var(--line-strong); border-radius: 6px; padding: 3px 6px; background: var(--field); color: var(--text); font: inherit; }
+.lean-week { font-weight: 600; min-width: 210px; text-align: center; }
+.lean-chips { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.lean-chips span { background: var(--band); border-radius: 10px; padding: 2px 10px; }
+.lean-chips span.bad { color: var(--crit); font-weight: 600; }
+.lean-chips span.good { color: var(--accent-dark); font-weight: 600; }
+.lean-scroll { max-height: 44vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.lean-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.lean-table th { position: sticky; top: 0; z-index: 1; background: var(--head); text-align: left; font-weight: 600; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.lean-table td { padding: 4px 8px; border-bottom: 1px solid var(--rowline); white-space: nowrap; vertical-align: middle; }
+.lean-table td.wrap { white-space: normal; }
+.lean-table td.num, .lean-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.lean-table tr.pick { cursor: pointer; }
+.lean-table tr.pick:hover td { background: var(--band); }
+.lean-table tr.on td { background: var(--sel); }
+.lean-table .muted { color: var(--muted); }
+.lean-table input[type='text'] { width: 100%; box-sizing: border-box; }
+.lean-table td.text { min-width: 220px; }
+.lean-table td.wer { min-width: 130px; }
+.lean-state { display: inline-block; border-radius: 10px; padding: 1px 9px; background: var(--band); }
+.lean-state.overdue { color: var(--crit); font-weight: 600; }
+.lean-state.done { color: var(--accent-dark); }
+.lean-state.due { font-weight: 600; }
+.lean-hint { color: var(--text-2); font-size: 12px; padding: 14px; background: var(--head); border-radius: 6px; line-height: 1.5; }
+.lean-stats { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.lean-ppc { font-size: 26px; font-weight: 700; line-height: 1; }
+.lean-ppc small { display: block; font-size: 11.5px; font-weight: 400; color: var(--muted); margin-top: 4px; }
+.lean-trend text { font-size: 10px; fill: var(--muted); }
+.lean-trend .bar { fill: var(--accent); }
+.lean-trend .rest { fill: var(--band); }
+.lean-reasons { font-size: 12px; margin: 0; padding: 0; list-style: none; }
+.lean-reasons li { display: flex; gap: 8px; }
+.lean-reasons b { min-width: 18px; text-align: right; }
+.lean-stats h4 { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
