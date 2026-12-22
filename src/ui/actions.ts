@@ -14,6 +14,8 @@ import { importTable } from '../core/tabular';
 import { readCsv, readXlsx, writeCsv, writeXlsx } from '../core/xlsx';
 import { exportTable } from './exportTable';
 import { buildRows } from './rows';
+import { zoomTo } from './chartNav';
+import { firstDay } from './timescale';
 import { apply, getState, load, newBlank, set, ZOOMS, type MenuItem } from '../store';
 
 type TextKey = (typeof TEXT_FIELDS)[number][0];
@@ -394,15 +396,21 @@ export const actions = {
     if (sel.length) set({ dialog: { type: 'task', id: sel[0] } });
   },
   zoom: (d: 1 | -1) => {
+    // the next step above or below, wherever wheel or slider left the zoom
     const z = getState().zoom;
-    const i = ZOOMS.indexOf(z);
-    set({ zoom: ZOOMS[Math.min(Math.max(i + d, 0), ZOOMS.length - 1)] });
+    const next = d > 0 ? ZOOMS.find((x) => x > z * 1.01) : [...ZOOMS].reverse().find((x) => x < z * 0.99);
+    if (next !== undefined) zoomTo(next);
   },
   fit: () => {
     const p = getState().project;
-    const days = projectFinish(p) - p.start + 30;
-    const want = (window.innerWidth - (getState().view === 'gantt' ? 780 : 230)) / days;
-    set({ zoom: [...ZOOMS].reverse().find((z) => z <= want) ?? ZOOMS[0] });
+    const days = projectFinish(p) - firstDay(p) + 14;
+    // the room the chart really has: the pane as it is on screen, less the lane labels
+    const pane = document.querySelector<HTMLElement>('.chart-pane, .lane-view');
+    const room = pane ? pane.clientWidth - (pane.classList.contains('lane-view') ? 210 : 0) - 50 : window.innerWidth - 780;
+    const want = Math.max(room, 200) / days;
+    // whole pixels where a day is wide enough to see, else exactly what fits
+    zoomTo(want >= 3 ? Math.floor(want) : want);
+    set({ scrollDate: { day: firstDay(p) - Math.round(20 / Math.max(want, 0.4)), n: (getState().scrollDate?.n ?? 0) + 1 } });
   },
 };
 

@@ -3,7 +3,7 @@ import { fmt, today } from '../core/dates';
 import { projectFinish } from '../core/scheduler';
 import { isTauri } from '../files';
 import { useUpdater } from './updater';
-import { apply, redo, set, setColumns, setTables, setTheme, undo, useApp, ZOOMS, type ColorBy, type LaneGroup, type Theme } from '../store';
+import { apply, redo, set, setColumns, setTables, setTheme, undo, useApp, type ColorBy, type LaneGroup, type Theme } from '../store';
 import { actions } from './actions';
 import { LinkDialog, ProjectDialog, RecurringDialog, StaendeDialog, TaskDialog } from './Dialogs';
 import { CalendarView } from './views/CalendarView';
@@ -12,6 +12,7 @@ import { NetworkView } from './views/NetworkView';
 import { ReportsView } from './views/ReportsView';
 import { TimelineView } from './views/TimelineView';
 import { TaskForm } from './TaskForm';
+import { ZOOM_MAX, ZOOM_MIN, zoomTo } from './chartNav';
 import { applyView, BarFormatDialog, FormatDialog, ViewsDialog } from './FormatDialogs';
 import { DRAW_COLORS, editDrawingText, removeDrawing, setDrawing } from './Drawings';
 import { tidyFormat } from './format';
@@ -502,8 +503,8 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
             </Group>
             <Group title="Zoom">
               <Stack>
-                <Btn icon="zoomin" label="Vergrößern" disabled={app.zoom === ZOOMS[ZOOMS.length - 1]} onClick={() => actions.zoom(1)} />
-                <Btn icon="zoomout" label="Verkleinern" disabled={app.zoom === ZOOMS[0]} onClick={() => actions.zoom(-1)} />
+                <Btn icon="zoomin" label="Vergrößern" disabled={app.zoom >= ZOOM_MAX} onClick={() => actions.zoom(1)} />
+                <Btn icon="zoomout" label="Verkleinern" disabled={app.zoom <= ZOOM_MIN} onClick={() => actions.zoom(-1)} />
                 <Btn icon="fit" label="Ganzes Projekt" onClick={actions.fit} />
               </Stack>
             </Group>
@@ -661,6 +662,9 @@ export function App() {
       else if (k === 'f') { e.preventDefault(); document.querySelector<HTMLInputElement>('.find')?.select(); }
       else if (k === 'o') { e.preventDefault(); actions.open(); }
       else if (k === 'p') { e.preventDefault(); set({ dialog: { type: 'print' } }); }
+      else if (k === '+' || k === '=') { e.preventDefault(); actions.zoom(1); }
+      else if (k === '-') { e.preventDefault(); actions.zoom(-1); }
+      else if (k === '0') { e.preventDefault(); actions.fit(); }
       else if (inField) return;
       else if (k === 'g') { e.preventDefault(); actions.askGoTo(); }
       else if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
@@ -742,6 +746,32 @@ export function App() {
           </span>
         )}
         <span className="spacer" />
+        {(app.view === 'gantt' || app.view === 'lanes') && (
+          <span className="zoom-box">
+            <button title="Zum heutigen Tag" onClick={() => set({ scrollDate: { day: today(), n: (app.scrollDate?.n ?? 0) + 1 } })}>
+              Heute
+            </button>
+            <button title="Ganzes Projekt zeigen (⌘0)" onClick={actions.fit}>
+              Ganzes Projekt
+            </button>
+            <button aria-label="Verkleinern" title="Verkleinern (⌘−)" disabled={app.zoom <= ZOOM_MIN} onClick={() => actions.zoom(-1)}>
+              −
+            </button>
+            <input
+              type="range"
+              aria-label="Zoom"
+              title="Zoom: Breite eines Tages. Auch mit ⌘ + Mausrad oder zwei Fingern auf dem Trackpad, um den Mauszeiger herum."
+              min={Math.log(ZOOM_MIN)}
+              max={Math.log(ZOOM_MAX)}
+              step={0.01}
+              value={Math.log(app.zoom)}
+              onChange={(e) => zoomTo(Math.exp(Number(e.target.value)))}
+            />
+            <button aria-label="Vergrößern" title="Vergrößern (⌘+)" disabled={app.zoom >= ZOOM_MAX} onClick={() => actions.zoom(1)}>
+              +
+            </button>
+          </span>
+        )}
         {updater.state.step === 'loading' && (
           <span className="update-note">
             Update {updater.state.version} wird geladen{updater.state.share !== undefined ? ` … ${Math.round(updater.state.share * 100)} %` : ' …'}

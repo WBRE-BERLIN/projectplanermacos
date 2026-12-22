@@ -14,6 +14,8 @@ import { layoutPrint, type PrintColumn } from './layout';
 import { defaultSettings, PAPERS, ROLLS, type Paper, type PrintSettings } from './model';
 import { PageSvg, svgToPng } from './PageSvg';
 import { measureText, toPdf } from './pdf';
+import { layoutSheet, readSheet, type SheetSettings } from './sheet';
+import { SheetOptions } from './SheetOptions';
 
 const NOT_PRINTED = ['info', 'mode'];
 
@@ -30,6 +32,9 @@ export function PrintDialog() {
     const columns = p.print.columns.filter((k) => fieldDef(k, p) && !NOT_PRINTED.includes(k));
     return { ...base, ...p.print, plankopf: { ...base.plankopf, ...p.print.plankopf }, view: base.view, columns: columns.length ? columns : visible };
   });
+  const sheetMode = s.mode === 'sheet';
+  const sheet = useMemo(() => readSheet(s.sheet), [s.sheet]);
+  const upSheet = (patch: Partial<SheetSettings>) => setS((old) => ({ ...old, sheet: { ...readSheet(old.sheet), ...patch } }));
   const [pageNo, setPageNo] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [busy, setBusy] = useState('');
@@ -48,7 +53,10 @@ export function PrintDialog() {
   }, []);
 
   const compare = app.compareId === undefined ? undefined : p.terminstaende.find((t) => t.id === app.compareId);
+  // the Planblatt compares with the Terminstand of the view, else with the latest one
+  const sheetBase = compare ?? p.terminstaende[p.terminstaende.length - 1];
   const result = useMemo(() => {
+    if (sheetMode) return layoutSheet({ project: p, cal, sheet: sheet.color === 'variance' && !sheetBase ? { ...sheet, color: 'trade' } : sheet, measure: measureText, baseline: sheetBase ? { name: sheetBase.name, tasks: sheetBase.tasks } : undefined, showCritical: app.showCritical });
     const compareMap = new Map((compare?.tasks ?? []).map((t) => [t.id, t]));
     const variance = (t: Task) => {
       const b = compareMap.get(t.id);
@@ -100,7 +108,7 @@ export function PrintDialog() {
     if (s.view !== 'lanes' || first.error) return first;
     // lanes are packed for the scale of the paper, which is only known after a first pass
     return layoutPrint(input(Math.max(0.3, first.dayMm / (0.2646 * (s.fontPt / 9.75)))));
-  }, [p, s, cal, compare, app.filter, app.group, app.sort, app.projectSummary, app.colFilters, app.customFilters, app.columns, app.colorBy, app.showCritical, app.laneGroup, app.zoom, app.fileName, app.progressLine, app.hiddenLanes]);
+  }, [p, s, cal, compare, app.filter, app.group, app.sort, app.projectSummary, app.colFilters, app.customFilters, app.columns, app.colorBy, app.showCritical, app.laneGroup, app.zoom, app.fileName, app.progressLine, app.hiddenLanes, sheetMode, sheet, sheetBase]);
 
   const pages = result.pages;
   const current = pages[Math.min(pageNo, pages.length - 1)];
@@ -127,8 +135,9 @@ export function PrintDialog() {
 
   const savePdf = (open: boolean) =>
     run('PDF wird erzeugt …', async () => {
-      const bytes = await toPdf(pages, s.title || p.name);
-      const r = await saveBytes(bytes, `${(s.title || p.name).replace(/[\\/:*?"<>|]/g, '-')}${s.plankopf.index ? `_${s.plankopf.index}` : ''}`, 'PDF', 'pdf');
+      const title = (sheetMode ? sheet.title.trim() : s.title) || p.name;
+      const bytes = await toPdf(pages, title);
+      const r = await saveBytes(bytes, `${title.replace(/[\\/:*?"<>|]/g, '-')}${!sheetMode && s.plankopf.index ? `_${s.plankopf.index}` : ''}`, 'PDF', 'pdf');
       if (!r) return;
       if (open && r.path) {
         const opener = await import('@tauri-apps/plugin-opener');
@@ -164,6 +173,19 @@ export function PrintDialog() {
         </div>
         <div className="print-main">
           <div className="print-setup">
+            <b className="print-h">Druckart</b>
+            <div className="seg print-mode" role="group" aria-label="Druckart">
+              <button className={!sheetMode ? 'on' : ''} onClick={() => (up({ mode: 'classic' }), setPageNo(0))} title="Die Ansicht, wie sie auf dem Bildschirm steht, mit Tabelle und Plankopf">
+                Klassisch
+              </button>
+              <button className={sheetMode ? 'on' : ''} onClick={() => (up({ mode: 'sheet' }), setPageNo(0))} title="Der Plan als ein Blatt: Bereiche oder Gantt, mit eigenem Filter, eigener Farbgebung und Legende">
+                Planblatt
+              </button>
+            </div>
+            {sheetMode ? (
+              <SheetOptions s={sheet} up={upSheet} project={p} hasBaseline={!!sheetBase} note={setNote} />
+            ) : (
+              <>
             <b className="print-h">Ansicht</b>
             <div className="seg">
               <button className={s.view === 'gantt' ? 'on' : ''} onClick={() => (set({ view: 'gantt' }), up({ view: 'gantt' }))}>
@@ -315,6 +337,8 @@ export function PrintDialog() {
                     <input value={s.plankopf.verfasser} onChange={(e) => kopf({ verfasser: e.target.value })} />
                   </Field>
                 </div>
+              </>
+            )}
               </>
             )}
           </div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { useChartNav } from './chartNav';
 import { linkPath } from './GanttView';
 import { getCal, taskCal } from '../core/calendar';
 import { fmt, fmtDuration } from '../core/dates';
@@ -9,7 +10,7 @@ import { LPH_COLORS, LPH_NAMES } from '../core/types';
 import { apply, getState, set, useApp, type LaneGroup } from '../store';
 import { taskMenu } from './actions';
 import { customMatches, matches, successorSet, type CustomFilter } from './rows';
-import { firstDay, makeScale, taskColor, textOn, TimeGrid, TimeHeader } from './timescale';
+import { makeScale, taskColor, textOn, TimeGrid, TimeHeader } from './timescale';
 import { useBarDrag } from './useBarDrag';
 
 const LANE_H = 28;
@@ -123,10 +124,12 @@ export function LaneView() {
   const height = Math.max(groups.reduce((s, g) => s + g.height, 0), window.innerHeight);
   const ref = useRef<HTMLDivElement>(null);
 
+  useChartNav(ref, scale, LABEL_W);
+  // "Gehe zu" a date, "Heute", "Ganzes Projekt"
   useEffect(() => {
-    if (ref.current) ref.current.scrollLeft = Math.max(0, scale.x(firstDay(p)) - 30);
+    if (ref.current && app.scrollDate) ref.current.scrollLeft = Math.max(0, scale.x(app.scrollDate.day) - 60);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.zoom, scale.origin]);
+  }, [app.scrollDate]);
 
   const { drag, begin } = useBarDrag(
     scale.px,

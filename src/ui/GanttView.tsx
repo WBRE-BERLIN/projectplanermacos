@@ -7,6 +7,7 @@ import type { LinkType, Task } from '../core/types';
 import { apply, getState, set, useApp } from '../store';
 import { actions, taskMenu } from './actions';
 import { buildRows } from './rows';
+import { useChartNav } from './chartNav';
 import { DrawingLayer } from './Drawings';
 import { barTexts, barTextValue, kindColor, KIND_COLOR, rowHeight, shapeOf } from './format';
 import { BLANK_ROWS, TaskGrid } from './TaskGrid';
@@ -154,12 +155,7 @@ export function GanttView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app.scrollDate]);
 
-  // scroll to the project start once, and again when the zoom changes
-  useEffect(() => {
-    const el = chartRef.current;
-    if (el) el.scrollLeft = Math.max(0, scale.x(firstDay(p)) - 30);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.zoom, scale.origin]);
+  useChartNav(chartRef, scale);
 
   // Only the rows near the visible part are drawn, so that large plans stay quick.
   const [win, setWin] = useState({ first: 0, last: 120 });

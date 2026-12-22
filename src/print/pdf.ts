@@ -47,6 +47,12 @@ export async function toPdf(pages: Page[], title: string): Promise<Uint8Array> {
         const rel: [number, number][] = [];
         for (let k = 2; k < it.pts.length; k += 2) rel.push([it.pts[k] - it.pts[k - 2], it.pts[k + 1] - it.pts[k - 1]]);
         doc.lines(rel, it.pts[0], it.pts[1], [1, 1], it.fill && it.stroke ? 'FD' : it.fill ? 'F' : 'S', true);
+      } else if (it.k === 'image') {
+        try {
+          doc.addImage(it.src, /^data:image\/jpe?g/i.test(it.src) ? 'JPEG' : 'PNG', it.x, it.y, it.w, it.h);
+        } catch {
+          // an image the PDF cannot take is left out
+        }
       } else {
         doc.setFont('helvetica', it.bold ? 'bold' : 'normal');
         doc.setFontSize(it.size);

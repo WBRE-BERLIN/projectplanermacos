@@ -3,6 +3,7 @@ import { getCal } from '../src/core/calendar';
 import { day } from '../src/core/dates';
 import { hoaiTemplate } from '../src/core/templates';
 import { barTexts, rowHeight, shapeOf, tidyFormat } from '../src/ui/format';
+import { wheelFactor, zoomClamp, ZOOM_MAX, ZOOM_MIN } from '../src/ui/chartNav';
 import { autoTiers, makeScale, taskColor } from '../src/ui/timescale';
 
 describe('chart format', () => {
@@ -50,5 +51,13 @@ describe('chart format', () => {
     expect(autoTiers(24)).toEqual(['week', 'day']);
     expect(autoTiers(8)).toEqual(['month', 'week']);
     expect(autoTiers(1)).toEqual(['year', 'quarter']);
+  });
+
+  it('zooms gently and within limits', () => {
+    expect(wheelFactor(-100, 0)).toBeCloseTo(Math.exp(0.3));
+    expect(wheelFactor(3, 1)).toBeCloseTo(Math.exp(-0.3));
+    expect(wheelFactor(2, 0)).toBeCloseTo(Math.exp(-0.02));
+    expect(zoomClamp(1000)).toBe(ZOOM_MAX);
+    expect(zoomClamp(0.001)).toBe(ZOOM_MIN);
   });
 });

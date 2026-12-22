@@ -51,6 +51,9 @@ export interface PrintSettings {
   showLinks: boolean;
   showToday: boolean;
   plankopf: Plankopf;
+  /** 'sheet': the "Planblatt" with its own settings; classic when not set */
+  mode?: 'classic' | 'sheet';
+  sheet?: import('./sheet').SheetSettings;
 }
 
 export function defaultSettings(p: Project, view: 'gantt' | 'lanes', columns: string[]): PrintSettings {
@@ -83,7 +86,9 @@ export type Item =
   | { k: 'rect'; x: number; y: number; w: number; h: number; fill?: string; stroke?: string; lw?: number; r?: number }
   | { k: 'line'; x1: number; y1: number; x2: number; y2: number; stroke: string; lw: number; dash?: number[] }
   | { k: 'poly'; pts: number[]; fill?: string; stroke?: string; lw?: number }
-  | { k: 'text'; x: number; y: number; text: string; size: number; bold?: boolean; color?: string; align?: 'left' | 'right' | 'center' };
+  | { k: 'text'; x: number; y: number; text: string; size: number; bold?: boolean; color?: string; align?: 'left' | 'right' | 'center' }
+  /** a PNG or JPEG as data URL */
+  | { k: 'image'; x: number; y: number; w: number; h: number; src: string };
 
 export interface Page {
   w: number;

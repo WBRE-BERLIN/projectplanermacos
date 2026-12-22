@@ -94,6 +94,8 @@ export interface AppState {
   redo: Project[];
   /** Selected task ids. */
   selection: number[];
+  /** Counts the plans loaded, so that views know when to start at the beginning again. */
+  loaded: number;
   view: View;
   /** Which report the view "Berichte" shows. */
   report: Report;
@@ -144,7 +146,8 @@ export interface AppState {
   scrollTo: { id: number; n: number } | null;
 }
 
-export const ZOOMS = [1, 2, 4, 8, 14, 24, 36];
+/** The steps of the zoom buttons; wheel and slider move without steps. */
+export const ZOOMS = [0.5, 1, 2, 4, 8, 14, 24, 36, 56];
 const AUTOSAVE_KEY = 'projectplaner.autosave';
 const COLUMNS_KEY = 'projectplaner.columns';
 const TABLES_KEY = 'projectplaner.tables';
@@ -238,6 +241,7 @@ function initial(): AppState {
     undo: [],
     redo: [],
     selection: [],
+    loaded: 0,
     view: 'gantt',
     report: 'dashboard',
     paneTimeline: false,
@@ -351,6 +355,7 @@ export function load(project: Project, fileName: string, filePath?: string) {
   state = {
     ...state,
     project: scheduled,
+    loaded: state.loaded + 1,
     undo: [],
     redo: [],
     selection: [],

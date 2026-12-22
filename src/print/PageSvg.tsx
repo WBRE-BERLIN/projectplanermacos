@@ -10,6 +10,7 @@ export const PageSvg = forwardRef<SVGSVGElement, { page: Page; width: number }>(
         if (it.k === 'rect') return <rect key={i} x={it.x} y={it.y} width={it.w} height={it.h} rx={it.r} fill={it.fill ?? 'none'} stroke={it.stroke} strokeWidth={it.stroke ? (it.lw ?? 0.2) : undefined} />;
         if (it.k === 'line') return <line key={i} x1={it.x1} y1={it.y1} x2={it.x2} y2={it.y2} stroke={it.stroke} strokeWidth={it.lw} strokeDasharray={it.dash?.join(' ')} />;
         if (it.k === 'poly') return <polygon key={i} points={it.pts.join(' ')} fill={it.fill ?? 'none'} stroke={it.stroke} strokeWidth={it.stroke ? (it.lw ?? 0.2) : undefined} />;
+        if (it.k === 'image') return <image key={i} x={it.x} y={it.y} width={it.w} height={it.h} href={it.src} preserveAspectRatio="xMinYMid meet" />;
         return (
           <text key={i} x={it.x} y={it.y} fontSize={it.size * PT} fontWeight={it.bold ? 700 : 400} fill={it.color ?? '#000'} textAnchor={it.align === 'right' ? 'end' : it.align === 'center' ? 'middle' : 'start'}>
             {it.text}

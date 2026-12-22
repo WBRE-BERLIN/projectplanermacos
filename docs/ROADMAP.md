@@ -115,6 +115,7 @@ Ziel: Pläne herausgeben.
 - ✅ Seite einrichten: Format A4 bis A0 und Rolle, hoch/quer, Ränder, auf Seitenzahl anpassen, Skalierung
 - ✅ Kopf- und Fußzeile, Legende, Seitenzahlen, Druckdatum
 - ✅ Zeitraum und sichtbare Spalten für den Druck wählen
+- ✅ Zweite Druckart „Planblatt“ (seit 0.9.1, Aufbau wie im Planungsportal): Bereiche als Karten oder Gantt; Farbe nach Gewerk, Stand oder Abweichung zum Terminstand; DIN, Plotter in cm oder „Digital“ (Seite folgt dem Plan); eigener Filter nach Gewerk, Abschnitt und Stand; Titel, Untertitel, Logo, Legende, Kommentar – offen: Kollisionen und Auslastung des Portals, Nachweis im Vergleich mit einem echten Portal-Blatt
 - ✅ Seitenansicht mit Seitenumbrüchen
 - ✅ Plankopf mit Projekt, Stand, Verfasser, Index (eigen)
 - ✅ Bild der Ansicht kopieren (für E-Mail und PowerPoint)
@@ -274,6 +275,11 @@ Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt
 - ✅ Dashboard mit Kennzahlen, Status-Ring, Soll-Ist-Kurve, Fortschritt je Abschnitt, Vorgänge je Gewerk, nächste Meilensteine
 
 🏁 **Meilenstein M6 „Schöneberg“:** Jede in MS Project übliche Darstellung eines Plans lässt sich nachbauen.
+
+**Bedienung des Diagramms (seit 0.9.1)**
+- ✅ Stufenloser Zoom um den Mauszeiger: ⌘/Strg + Mausrad oder zwei Finger auf dem Trackpad; Zoom-Regler, „Ganzes Projekt“ (⌘0), ⌘+ / ⌘−, „Heute“ in der Statusleiste
+- ✅ Plan verschieben: leere Fläche ziehen, Leertaste + Ziehen oder mittlere Maustaste; in Gantt und Bahnen gleich
+- ✅ Der Ausschnitt bleibt stehen, wenn sich Zoom oder Plan ändern (vorher sprang er an den Projektanfang)
 
 **Bekannte Grenzen von M6**
 - Balkenarten sind die sieben festen Arten; eigene Regeln („alle Vorgänge mit Attribut X“) gibt es nicht. Eine Schriftart lässt sich nicht wählen, nur Größe und Auszeichnung.
