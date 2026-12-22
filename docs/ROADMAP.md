@@ -19,7 +19,7 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 | M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ✅ |
 | M5 | Britz | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ✅ |
 | M6 | Schöneberg | Ansichten und Formatierung | Alle gängigen Ansichten, Balken und Zeitskala frei gestaltbar | ✅ |
-| M7 | Westend | WBRE-Vorlage | Export im WBRE-Layout | ☐ |
+| M7 | Westend | WBRE-Vorlage | Export im WBRE-Layout | ◐ |
 | M8 | Tegel | Ressourcen und Kosten | Kapazitäten, Auslastung, Kosten | ☐ |
 | M9 | Grunewald | SharePoint und Zusammenarbeit | Pläne liegen in SharePoint, mehrere arbeiten daran | ☐ |
 | M10 | Adlershof | Claude | Pläne erzeugen, prüfen und erklären lassen | ☐ |
@@ -293,13 +293,17 @@ Ziel: Was Projektsteuerung und Baumanagement brauchen und MS Project nicht kennt
 
 ## M7 „Westend“ – WBRE-Vorlage
 
-Braucht die Vorlagendatei.
+- ☐ Export in das WBRE-Template (Format nach Vorlage: Excel, PDF oder PowerPoint) – **wartet auf die Vorlagendatei**
+- ✅ WBRE-Logo, Farben und Schrift als Standard für Druck und PDF, in allen drei Druckarten; „Neutral“ bleibt wählbar. Logo und Schrift (Carlito, metrisch gleich zu Calibri) stammen aus dem PlanLayer-Repo, die Schrift ist im PDF eingebettet
+- ◐ WBRE-Plankopf: der bisherige Plankopf trägt Logo und Hausfarben – offen: Aufbau und Felder nach dem echten WBRE-Plankopf
+- ✅ Bauherrenbericht als dritte Druckart (A4): Gesamtampel, Kennzahlen, Meilensteine mit Soll, Ist, Abweichung und Ampel, größte Abweichungen zum Terminstand, Fortschritt je Leistungsphase, Kommentar
 
-- ☐ Export in das WBRE-Template (Format nach Vorlage: Excel, PDF oder PowerPoint)
-- ☐ WBRE-Plankopf, Logo, Farben und Schrift als Standard für Druck und PDF
-- ☐ Übersicht für Bauherrenberichte (Meilensteine, Ampeln, Abweichungen)
+🏁 **Meilenstein M7 „Westend“:** Der Plan steht per Knopfdruck im WBRE-Layout. *Erst erreicht, wenn die Vorlage vorliegt und der Export dorthin gebaut ist.*
 
-🏁 **Meilenstein M7 „Westend“:** Der Plan steht per Knopfdruck im WBRE-Layout.
+**Bekannte Grenzen von M7 (Version 0.10.0)**
+- Die Gestaltung folgt Logo, Farben und Schrift, nicht einer WBRE-Vorlage: Die lag beim Bauen nicht vor.
+- Ampelregel des Berichts: erledigt grün; Termin überschritten rot; Verzug zum Terminstand bis zur einstellbaren Grenze (Standard 5 Arbeitstage) gelb, darüber rot. Ob das der WBRE-Praxis entspricht, ist nicht abgestimmt.
+- Geprüft im Browser und an den erzeugten PDF-Dateien, nicht auf dem Mac und nicht im Ausdruck.
 
 ---
 

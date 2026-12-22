@@ -1,3 +1,4 @@
+import { fontFiles, type Look } from './brand';
 import { PT, type Measure, type Page } from './model';
 
 /** Characters the built-in PDF fonts can show (Windows-1252); others are replaced. */
@@ -15,11 +16,21 @@ export function pdfText(text: string): string {
 }
 
 /** Writes the pages as a vector PDF, one PDF page per sheet in its true size. */
-export async function toPdf(pages: Page[], title: string): Promise<Uint8Array> {
+export async function toPdf(pages: Page[], title: string, look: Look = 'neutral'): Promise<Uint8Array> {
   const { jsPDF } = await import('jspdf');
   const first = pages[0];
   const doc = new jsPDF({ unit: 'mm', format: [first.w, first.h], orientation: first.w > first.h ? 'landscape' : 'portrait', compress: true });
   doc.setProperties({ title, creator: 'ProjectPlaner' });
+  // the house font is embedded; it also covers characters the built-in fonts lack
+  const own = look === 'wbre';
+  if (own) {
+    const f = await fontFiles();
+    doc.addFileToVFS('Carlito-Regular.ttf', f.regular);
+    doc.addFont('Carlito-Regular.ttf', 'Carlito', 'normal');
+    doc.addFileToVFS('Carlito-Bold.ttf', f.bold);
+    doc.addFont('Carlito-Bold.ttf', 'Carlito', 'bold');
+  }
+  const family = own ? 'Carlito' : 'helvetica';
   pages.forEach((page, i) => {
     if (i) doc.addPage([page.w, page.h], page.w > page.h ? 'landscape' : 'portrait');
     for (const it of page.items) {
@@ -54,10 +65,10 @@ export async function toPdf(pages: Page[], title: string): Promise<Uint8Array> {
           // an image the PDF cannot take is left out
         }
       } else {
-        doc.setFont('helvetica', it.bold ? 'bold' : 'normal');
+        doc.setFont(family, it.bold ? 'bold' : 'normal');
         doc.setFontSize(it.size);
         doc.setTextColor(it.color ?? '#000000');
-        doc.text(pdfText(it.text), it.x, it.y, { align: it.align ?? 'left' });
+        doc.text(own ? it.text : pdfText(it.text), it.x, it.y, { align: it.align ?? 'left' });
       }
     }
   });

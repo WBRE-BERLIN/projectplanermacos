@@ -1,3 +1,4 @@
+import { PALETTES, type Brand } from './brand';
 import type { Cal } from '../core/calendar';
 import { isoWeek, MONTHS_SHORT, today, ymd } from '../core/dates';
 import { LPH_NAMES, type LinkType, type Project, type Task } from '../core/types';
@@ -76,6 +77,8 @@ export interface SheetInput {
   cal: Cal;
   sheet: SheetSettings;
   measure: Measure;
+  /** house style: colours of text and lines, and the logo when the sheet has none of its own */
+  brand?: Brand;
   /** the Terminstand to compare with, for the colouring by variance */
   baseline?: { name: string; tasks: Task[] };
   showCritical: boolean;
@@ -267,7 +270,10 @@ function areasOf(p: Project, s: SheetSettings, rows: RowT[]): Area[] {
 }
 
 export function layoutSheet(input: SheetInput): PrintResult {
-  const { project: p, cal, sheet: o, measure } = input;
+  const { project: p, cal, measure } = input;
+  const pal = PALETTES[input.brand?.look ?? 'neutral'];
+  Object.assign(C, { ink: pal.ink, muted: pal.muted, accent: input.brand?.look === 'wbre' ? pal.accent : '#e3823a' });
+  const o = !input.sheet.logo && input.brand?.logo ? { ...input.sheet, logo: input.brand.logo, logoRatio: input.brand.logoRatio } : input.sheet;
   const now = input.now ?? p.statusDate ?? today();
   const rows = sheetRows(p, o, now);
   if (!rows.length) return { pages: [], dayMm: 0, error: 'Mit diesem Filter bleibt kein Vorgang übrig.' };

@@ -1,8 +1,8 @@
 {
   "name": "projectplaner",
   "private": true,
-  "version": "0.9.1",
-  "codename": "Schöneberg",
+  "version": "0.10.0",
+  "codename": "Westend",
   "type": "module",
   "scripts": {
     "dev": "vite",

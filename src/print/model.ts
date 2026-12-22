@@ -52,7 +52,10 @@ export interface PrintSettings {
   showToday: boolean;
   plankopf: Plankopf;
   /** 'sheet': the "Planblatt" with its own settings; classic when not set */
-  mode?: 'classic' | 'sheet';
+  mode?: 'classic' | 'sheet' | 'report';
+  report?: Partial<import('./report').ReportSettings>;
+  /** house style of the pages; WBRE when not set */
+  look?: import('./brand').Look;
   sheet?: import('./sheet').SheetSettings;
 }
 

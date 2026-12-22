@@ -10,10 +10,13 @@ import { display, fieldDef, FIELDS } from '../ui/fields';
 import { buildGroups } from '../ui/LaneView';
 import { buildRows } from '../ui/rows';
 import { taskColor } from '../ui/timescale';
+import { FONT_FAMILY, loadBrand, LOOK_DE, measureFor, NEUTRAL, type Brand, type Look } from './brand';
 import { layoutPrint, type PrintColumn } from './layout';
 import { defaultSettings, PAPERS, ROLLS, type Paper, type PrintSettings } from './model';
 import { PageSvg, svgToPng } from './PageSvg';
-import { measureText, toPdf } from './pdf';
+import { toPdf } from './pdf';
+import { layoutReport, readReport, type ReportSettings } from './report';
+import { ReportOptions } from './ReportOptions';
 import { layoutSheet, readSheet, type SheetSettings } from './sheet';
 import { SheetOptions } from './SheetOptions';
 
@@ -33,6 +36,21 @@ export function PrintDialog() {
     return { ...base, ...p.print, plankopf: { ...base.plankopf, ...p.print.plankopf }, view: base.view, columns: columns.length ? columns : visible };
   });
   const sheetMode = s.mode === 'sheet';
+  const reportMode = s.mode === 'report';
+  const look: Look = s.look ?? 'wbre';
+  // font and logo of the house style load once; until then the pages are plain
+  const [brand, setBrand] = useState<Brand>(NEUTRAL);
+  useEffect(() => {
+    let live = true;
+    loadBrand(look).then(
+      (b) => live && setBrand(b),
+      () => live && setBrand(NEUTRAL),
+    );
+    return () => void (live = false);
+  }, [look]);
+  const measureText = useMemo(() => measureFor(brand.look), [brand]);
+  const report = useMemo(() => readReport(s.report), [s.report]);
+  const upReport = (patch: Partial<ReportSettings>) => setS((old) => ({ ...old, report: { ...readReport(old.report), ...patch } }));
   const sheet = useMemo(() => readSheet(s.sheet), [s.sheet]);
   const upSheet = (patch: Partial<SheetSettings>) => setS((old) => ({ ...old, sheet: { ...readSheet(old.sheet), ...patch } }));
   const [pageNo, setPageNo] = useState(0);
@@ -56,7 +74,8 @@ export function PrintDialog() {
   // the Planblatt compares with the Terminstand of the view, else with the latest one
   const sheetBase = compare ?? p.terminstaende[p.terminstaende.length - 1];
   const result = useMemo(() => {
-    if (sheetMode) return layoutSheet({ project: p, cal, sheet: sheet.color === 'variance' && !sheetBase ? { ...sheet, color: 'trade' } : sheet, measure: measureText, baseline: sheetBase ? { name: sheetBase.name, tasks: sheetBase.tasks } : undefined, showCritical: app.showCritical });
+    if (reportMode) return layoutReport({ project: p, cal, report, measure: measureText, brand, baseline: sheetBase ? { name: sheetBase.name, tasks: sheetBase.tasks } : undefined, fileName: app.fileName });
+    if (sheetMode) return layoutSheet({ brand, project: p, cal, sheet: sheet.color === 'variance' && !sheetBase ? { ...sheet, color: 'trade' } : sheet, measure: measureText, baseline: sheetBase ? { name: sheetBase.name, tasks: sheetBase.tasks } : undefined, showCritical: app.showCritical });
     const compareMap = new Map((compare?.tasks ?? []).map((t) => [t.id, t]));
     const variance = (t: Task) => {
       const b = compareMap.get(t.id);
@@ -86,6 +105,7 @@ export function PrintDialog() {
       cal,
       settings: s,
       measure: measureText,
+      brand,
       fileName: app.fileName,
       color: (t: Task) => taskColor(t, p, app.colorBy),
       showCritical: app.showCritical,
@@ -108,7 +128,7 @@ export function PrintDialog() {
     if (s.view !== 'lanes' || first.error) return first;
     // lanes are packed for the scale of the paper, which is only known after a first pass
     return layoutPrint(input(Math.max(0.3, first.dayMm / (0.2646 * (s.fontPt / 9.75)))));
-  }, [p, s, cal, compare, app.filter, app.group, app.sort, app.projectSummary, app.colFilters, app.customFilters, app.columns, app.colorBy, app.showCritical, app.laneGroup, app.zoom, app.fileName, app.progressLine, app.hiddenLanes, sheetMode, sheet, sheetBase]);
+  }, [brand, measureText, report, reportMode, p, s, cal, compare, app.filter, app.group, app.sort, app.projectSummary, app.colFilters, app.customFilters, app.columns, app.colorBy, app.showCritical, app.laneGroup, app.zoom, app.fileName, app.progressLine, app.hiddenLanes, sheetMode, sheet, sheetBase]);
 
   const pages = result.pages;
   const current = pages[Math.min(pageNo, pages.length - 1)];
@@ -135,9 +155,9 @@ export function PrintDialog() {
 
   const savePdf = (open: boolean) =>
     run('PDF wird erzeugt …', async () => {
-      const title = (sheetMode ? sheet.title.trim() : s.title) || p.name;
-      const bytes = await toPdf(pages, title);
-      const r = await saveBytes(bytes, `${title.replace(/[\\/:*?"<>|]/g, '-')}${!sheetMode && s.plankopf.index ? `_${s.plankopf.index}` : ''}`, 'PDF', 'pdf');
+      const title = reportMode ? `Bauherrenbericht ${p.name}` : (sheetMode ? sheet.title.trim() : s.title) || p.name;
+      const bytes = await toPdf(pages, title, brand.look);
+      const r = await saveBytes(bytes, `${title.replace(/[\\/:*?"<>|]/g, '-')}${!sheetMode && !reportMode && s.plankopf.index ? `_${s.plankopf.index}` : ''}`, 'PDF', 'pdf');
       if (!r) return;
       if (open && r.path) {
         const opener = await import('@tauri-apps/plugin-opener');
@@ -149,7 +169,7 @@ export function PrintDialog() {
   const copyImage = () =>
     run('Bild wird erzeugt …', async () => {
       if (!svgRef.current || !current) return;
-      const blob = svgToPng(svgRef.current, current, 5000);
+      const blob = svgToPng(svgRef.current, current, 5000, brand.look);
       try {
         // handing over the promise keeps the click as the reason for the clipboard access (required by Safari)
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -175,14 +195,28 @@ export function PrintDialog() {
           <div className="print-setup">
             <b className="print-h">Druckart</b>
             <div className="seg print-mode" role="group" aria-label="Druckart">
-              <button className={!sheetMode ? 'on' : ''} onClick={() => (up({ mode: 'classic' }), setPageNo(0))} title="Die Ansicht, wie sie auf dem Bildschirm steht, mit Tabelle und Plankopf">
+              <button className={!sheetMode && !reportMode ? 'on' : ''} onClick={() => (up({ mode: 'classic' }), setPageNo(0))} title="Die Ansicht, wie sie auf dem Bildschirm steht, mit Tabelle und Plankopf">
                 Klassisch
               </button>
               <button className={sheetMode ? 'on' : ''} onClick={() => (up({ mode: 'sheet' }), setPageNo(0))} title="Der Plan als ein Blatt: Bereiche oder Gantt, mit eigenem Filter, eigener Farbgebung und Legende">
                 Planblatt
               </button>
+              <button className={reportMode ? 'on' : ''} onClick={() => (up({ mode: 'report' }), setPageNo(0))} title="Bauherrenbericht: Ampeln, Meilensteine und Abweichungen zum Terminstand auf A4">
+                Bericht
+              </button>
             </div>
-            {sheetMode ? (
+            <Field label="Gestaltung">
+              <select value={look} onChange={(e) => up({ look: e.target.value as Look })} aria-label="Gestaltung" title="WBRE: Logo, Farben und Schrift des Hauses. Neutral: ohne Logo, in Grau und Helvetica.">
+                {(Object.keys(LOOK_DE) as Look[]).map((l) => (
+                  <option key={l} value={l}>
+                    {LOOK_DE[l]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {reportMode ? (
+              <ReportOptions report={report} up={upReport} hasBaseline={!!sheetBase} />
+            ) : sheetMode ? (
               <SheetOptions s={sheet} up={upSheet} project={p} hasBaseline={!!sheetBase} note={setNote} />
             ) : (
               <>
@@ -367,7 +401,7 @@ export function PrintDialog() {
               </button>
             </div>
             <div className="print-pane" ref={paneRef}>
-              {result.error ? <p className="print-error">{result.error}</p> : current ? <PageSvg ref={svgRef} page={current} width={Math.max(100, fitW * zoom)} /> : null}
+              {result.error ? <p className="print-error">{result.error}</p> : current ? <PageSvg ref={svgRef} page={current} width={Math.max(100, fitW * zoom)} font={FONT_FAMILY[brand.look]} /> : null}
             </div>
           </div>
         </div>

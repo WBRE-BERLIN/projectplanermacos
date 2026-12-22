@@ -1,5 +1,6 @@
 import type { Cal } from '../core/calendar';
 import { taskCal } from '../core/calendar';
+import { PALETTES, type Brand } from './brand';
 import { fmt, isoWeek, MONTHS, MONTHS_SHORT, today, ymd, day } from '../core/dates';
 import { projectFinish, validSplits, workParts } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
@@ -20,6 +21,8 @@ export interface PrintInput {
   cal: Cal;
   settings: PrintSettings;
   measure: Measure;
+  /** house style; plain when not set */
+  brand?: Brand;
   fileName: string;
   color: (t: Task) => string;
   showCritical: boolean;
@@ -62,15 +65,15 @@ interface Sheet {
 
 type Symbol = 'bar' | 'milestone' | 'summary' | 'critical' | 'base' | 'deadline' | 'nonwork' | 'split' | 'vertrag' | 'strafe' | 'progress' | 'status';
 
-const INK = '#1f2937';
-const MUTED = '#6b7280';
+// set from the look at the start of each layout
+let INK = '#1f2937';
+let MUTED = '#6b7280';
 const VERTRAG = '#2c6fbb';
-const PROGRESS = '#d64545';
-const LINE = '#c5cbd6';
-const SOFT = '#e7eaef';
-const DARK = '#374151';
-const CRIT_DEFAULT = '#d64545';
-const CRIT = CRIT_DEFAULT;
+let PROGRESS = '#d64545';
+let LINE = '#c5cbd6';
+let SOFT = '#e7eaef';
+let DARK = '#374151';
+let CRIT = '#d64545';
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
 /** Dark or light text for a background colour. */
@@ -281,7 +284,7 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
     const crit = input.showCritical && !!t.critical;
     // the chart format of the plan: colours, shapes and the texts beside the bars
     const F = p.format ?? {};
-    const CRIT = F.styles?.critical?.color ?? CRIT_DEFAULT;
+    const CRIT = F.styles?.critical?.color ?? PROGRESS;
     const texts = t.bar?.texts ?? F.texts;
     const sideText = (x1: number, x2: number, after: number) => {
       const right = texts ? (texts.right ? input.cellText(t, texts.right) : '') : !t.summary && t.duration !== 0 ? t.resources : '';
@@ -510,6 +513,13 @@ function legendMark(sym: Symbol | string, x: number, y: number, w: number, h: nu
 /** Works out all pages of a printout. */
 export function layoutPrint(input: PrintInput): PrintResult {
   const { settings: s, measure, cal, project: p } = input;
+  const pal = PALETTES[input.brand?.look ?? 'neutral'];
+  INK = pal.ink;
+  MUTED = pal.muted;
+  DARK = pal.dark;
+  LINE = pal.line;
+  SOFT = pal.soft;
+  PROGRESS = CRIT = pal.accent;
   const size = s.fontPt;
   const f = size / 9.75;
   const lanes = s.view === 'lanes';
@@ -764,7 +774,11 @@ export function layoutPrint(input: PrintInput): PrintResult {
           items.push({ k: 'rect', x: kx, y: sy, w: kw, h: sh, fill: '#ffffff', stroke: DARK, lw: 0.3 });
           items.push({ k: 'line', x1: kx, y1: sy + r1, x2: kx + kw, y2: sy + r1, stroke: DARK, lw: 0.15 });
           items.push({ k: 'line', x1: kx, y1: sy + r1 + r2, x2: kx + kw, y2: sy + r1 + r2, stroke: DARK, lw: 0.15 });
-          cell(kx, sy, kw, r1, 'Projekt', p.name, true);
+          const logo = input.brand?.logo;
+          const lh = Math.max(0, r1 - 1.6);
+          const lw = logo ? lh * input.brand!.logoRatio : 0;
+          if (logo) items.push({ k: 'image', x: kx + kw - lw - 1.2, y: sy + 0.8, w: lw, h: lh, src: logo });
+          cell(kx, sy, kw - (lw ? lw + 2 : 0), r1, 'Projekt', p.name, true);
           items.push({ k: 'line', x1: kx + kw / 2, y1: sy + r1, x2: kx + kw / 2, y2: sy + r1 + r2, stroke: DARK, lw: 0.15 });
           cell(kx, sy + r1, kw / 2, r2, 'Bauherr', k.bauherr);
           cell(kx + kw / 2, sy + r1, kw / 2, r2, 'Planinhalt', k.planinhalt);
