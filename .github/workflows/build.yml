@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Machine for the Mac build; the Intel one helps when Apple Silicon machines are scarce
+        type: choice
+        default: macos-latest
+        options: [macos-latest, macos-15-intel]
 
 concurrency:
   group: build-${{ github.ref }}
@@ -26,7 +32,7 @@ jobs:
   # An unsigned test build of the Mac app, kept for 14 days as the artifact "ProjectPlaner-mac".
   mac:
     needs: test
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,6 +58,15 @@ jobs:
           distribution: temurin
           java-version: 21
           architecture: aarch64
+      # Maven and jlink need a Java that runs here; the last setup-java above is the Apple Silicon one.
+      - name: Use the JDK of this machine
+        env:
+          X64: ${{ steps.jdk_x64.outputs.path }}
+          ARM: ${{ steps.jdk_arm.outputs.path }}
+        run: |
+          if [[ "$(uname -m)" == "x86_64" ]]; then home="$X64"; else home="$ARM"; fi
+          echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
+          echo "$home/bin" >> "$GITHUB_PATH"
       - name: Build mpp converter
         env:
           JDK_X86_64: ${{ steps.jdk_x64.outputs.path }}
@@ -67,7 +82,7 @@ jobs:
           APP=src-tauri/target/universal-apple-darwin/release/bundle/macos/ProjectPlaner.app
           MPP="$APP/Contents/Resources/mpp"
           ls "$MPP"
-          codesign --display --verbose=2 "$MPP/jre-aarch64/bin/java" 2>&1 | grep "flags=.*runtime"
+          for java in "$MPP"/jre-*/bin/java; do codesign --display --verbose=2 "$java" 2>&1 | grep "flags=.*runtime"; done
           scripts/check-mpp-converter.sh "$APP"
           file "$MPP/jre-x86_64/bin/java" | grep x86_64
           du -sh "$APP"
