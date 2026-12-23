@@ -107,7 +107,12 @@ export function simulate(p: Project, o: RiskOptions = {}): RiskResult {
   const asked = Math.max(1, Math.round(o.runs ?? 500));
   const rand = rng(o.seed ?? 1);
   const budget = o.budgetMs ?? 1500;
-  const base = schedule({ ...p, calcOff: false });
+  let base = schedule({ ...p, calcOff: false });
+  if (base.fromFinish) {
+    // scheduled backwards the end never moves; from the start it does, and that is the question
+    const start = base.tasks.reduce((m, t) => (t.inactive ? m : Math.min(m, t.start)), Infinity);
+    base = schedule({ ...base, fromFinish: false, start: Number.isFinite(start) ? start : base.start, startTime: undefined });
+  }
   const planEnd = projectFinish(base);
   const est = base.tasks.map((t) => estimate(t, o.spread));
   const varied = est.filter(Boolean).length;

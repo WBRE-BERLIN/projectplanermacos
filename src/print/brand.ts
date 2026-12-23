@@ -47,7 +47,11 @@ export function loadBrand(look: Look): Promise<Brand> {
     const faces = [new FontFace('Carlito', `url(${regular.default})`, { weight: '400' }), new FontFace('Carlito', `url(${bold.default})`, { weight: '700' })];
     await Promise.all(faces.map((f) => f.load().then((x) => document.fonts.add(x))));
     return { look: 'wbre', logo: await rasterize(svg.default), logoRatio: LOGO_RATIO };
-  })();
+  })().catch((e) => {
+    // the next print dialog tries again
+    ready = undefined;
+    throw e;
+  });
   return ready;
 }
 

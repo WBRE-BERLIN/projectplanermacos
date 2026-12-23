@@ -7,6 +7,7 @@ import { addRecurring, addTerminstand, deleteTerminstand, draftFrom, restoreTerm
 import { projectFinish, schedule } from '../core/scheduler';
 import type { ConstraintType, CustomValue, DurUnit, LinkType, Rolle, Segment, Stoerung, Task } from '../core/types';
 import { CONSTRAINT_DE, LINK_DE, LPH_NAMES, ROLLEN } from '../core/types';
+import { ask } from '../files';
 import { apply, getState, load, set, setColumns, useApp } from '../store';
 
 export function Modal({ title, children, onClose, footer, wide }: { title: string; children: React.ReactNode; onClose: () => void; footer: React.ReactNode; wide?: boolean }) {
@@ -668,8 +669,8 @@ export function StaendeDialog() {
     setAnlass('');
     setComment('');
   };
-  const draft = (id: number) => {
-    if (getState().dirty && !window.confirm('Der Entwurf öffnet sich als eigener Plan. Ungespeicherte Änderungen am aktuellen Plan verwerfen?')) return;
+  const draft = async (id: number) => {
+    if (getState().dirty && !(await ask('Der Entwurf öffnet sich als eigener Plan. Ungespeicherte Änderungen am aktuellen Plan verwerfen?'))) return;
     const d = draftFrom(p, id);
     if (d) load(d, `${app.fileName} – Entwurf`);
   };

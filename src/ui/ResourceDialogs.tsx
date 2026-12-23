@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { assign, findResource, hoursText, parseAssign, RES_TYPE_DE, totalsOf } from '../core/resources';
+import { assign, findResource, hoursText, parseAssign, readDe, RES_TYPE_DE, totalsOf } from '../core/resources';
 import type { Resource } from '../core/types';
 import { apply, set, useApp } from '../store';
 import { Modal } from './Dialogs';
@@ -11,7 +11,7 @@ const euro = (n: number) => `${n.toLocaleString('de-DE', { minimumFractionDigits
 function readNumber(text: string): number | undefined {
   const m = /\d[\d.]*(?:,\d+)?/.exec(text.trim());
   if (!m) return undefined;
-  const n = Number(m[0].replace(/\./g, '').replace(',', '.'));
+  const n = readDe(m[0]);
   return Number.isFinite(n) ? n : undefined;
 }
 
@@ -45,7 +45,7 @@ export function AssignDialog() {
   const state = useMemo(() => {
     const m = new Map<number, { count: number; values: number[] }>();
     for (const t of tasks) {
-      for (const a of parseAssign(t.resources)) {
+      for (const a of parseAssign(t.resources, resources)) {
         const r = findResource(resources, a.name);
         if (!r) continue;
         const s = m.get(r.id) ?? { count: 0, values: [] };
@@ -148,7 +148,7 @@ export function AssignDialog() {
         </>
       }
     >
-      {!ids.length && <p className="hint">Kein Vorgang markiert. Markieren Sie im Plan einen oder mehrere Vorgänge (keine Sammelvorgänge); der Dialog kann dabei offen bleiben.</p>}
+      {!ids.length && <p className="hint">Kein Vorgang markiert. Markieren Sie im Plan einen oder mehrere Vorgänge (keine Sammelvorgänge) und öffnen Sie den Dialog dann erneut.</p>}
       <div className="assign-top">
         <input placeholder="Ressource suchen …" aria-label="Ressource suchen" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
       </div>

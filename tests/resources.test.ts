@@ -70,4 +70,53 @@ describe('resources', () => {
     const ev = earnedValue(p, p.tasks[0].finish);
     expect([ev.bac, ev.pv, ev.ev, ev.spi]).toEqual([1000, 1000, 500, 0.5]);
   });
+
+  it('keeps names with a comma and reads decimals with a dot', () => {
+    const known = [{ id: 1, name: 'Müller, Hans', type: 'work' as const }];
+    expect(parseAssign('Kran, Müller, Hans[50%], Bagger', known).map((a) => [a.name, a.units])).toEqual([['Kran', 1], ['Müller, Hans', 0.5], ['Bagger', 1]]);
+    expect(parseAssign('Müller[12.5%]')[0].units).toBe(0.125);
+    expect(parseAssign('Beton[1.250 m³]')[0].qty).toBe(1250);
+    let p = plan();
+    p = renameResource(assign(p, [p.tasks[0].id], 'Müller', { units: 0.5 }), 1, 'Müller, Hans') as Project;
+    p = syncResources(p);
+    expect(p.resources!.map((r) => r.name)).toEqual(['Müller, Hans']);
+    expect(importMspdi(exportMspdi(p)).tasks[0].resources).toBe('Müller, Hans[50%]');
+  });
+
+  it('counts part days and gives a milestone no work', () => {
+    let p = plan();
+    const [a, b] = p.tasks;
+    p = updateTask(updateTask(p, a.id, { duration: 0.5 }), b.id, { duration: 0 });
+    p = assign(p, [a.id, b.id], 'Müller', { units: 1 });
+    expect(assignments(p).map((x) => x.work)).toEqual([4, 0]);
+    const [u] = usage(p);
+    expect([...u.hours.values()]).toEqual([4]);
+    expect(u.over).toEqual([]);
+  });
+
+  it('writes money in hundredths and keeps the names on inactive tasks', () => {
+    let p = plan();
+    p = assign(p, p.tasks.map((t) => t.id), 'Kran', { units: 1 });
+    p = { ...p, resources: [{ ...p.resources![0], rate: 50, perUse: 300 }, { id: 2, name: 'Gebühr', type: 'cost', perUse: 10 }] };
+    p = assign(p, [p.tasks[0].id], 'Gebühr', { qty: 250 });
+    p = updateTask(updateTask(p, p.tasks[0].id, { cost: 1000 }), p.tasks[1].id, { inactive: true });
+    const xml = exportMspdi(p);
+    expect(xml).toContain('<FixedCost>100000</FixedCost>');
+    expect(xml).toContain('<CostPerUse>30000</CostPerUse>');
+    const back = importMspdi(xml);
+    expect(back.tasks[0].cost).toBe(1000);
+    expect(back.tasks[0].resources).toBe('Kran; Gebühr[250]');
+    expect(back.tasks[1].resources).toBe('Kran');
+    expect(back.resources![0].perUse).toBe(300);
+    expect(planCost(back)).toBe(planCost(p));
+  });
+
+  it('merges two resources of one name without losing assignments', () => {
+    let p = plan();
+    p = assign(p, [p.tasks[0].id], 'Kran', { units: 1 });
+    p = assign(p, [p.tasks[1].id], 'Bagger', { units: 1 });
+    const back = importMspdi(exportMspdi(p).replace('<Name>Bagger</Name>', '<Name>Kran</Name>'));
+    expect(back.resources!.length).toBe(1);
+    expect(back.tasks.map((t) => t.resources)).toEqual(['Kran', 'Kran']);
+  });
 });

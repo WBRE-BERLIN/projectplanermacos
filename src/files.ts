@@ -2,6 +2,14 @@
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+/**
+ * Asks yes or no. In the desktop app `window.confirm` is replaced by one that answers later,
+ * with a promise: never use it without waiting, or every answer counts as yes.
+ */
+export async function ask(question: string): Promise<boolean> {
+  return !!(await (window.confirm(question) as boolean | Promise<boolean>));
+}
+
 export interface OpenedFile {
   name: string;
   path?: string;

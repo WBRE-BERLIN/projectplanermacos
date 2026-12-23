@@ -429,6 +429,15 @@ Ziel: Was Bauleitung, Generalplanung und Projektsteuerung im Alltag neben dem Te
 
 🏁 **Meilenstein M13 „Lichterfelde“:** Baubesprechung, Bauherren-Jour-fixe und Kostenbericht lassen sich aus dem Plan heraus führen.
 
+**Überarbeitung (Version 0.12.1)**
+
+- Rückfragen („Ungespeicherte Änderungen verwerfen?“) warten in der Mac-App jetzt auf die Antwort; vorher lief die Aktion auch bei „Abbrechen“ weiter. Ob ein Plan ungespeichert ist, übersteht den Neustart.
+- MS-Project-XML: Kosten je Einsatz und Beträge von Kostenressourcen stehen dort in Hundertsteln und wurden um den Faktor 100 falsch gelesen und geschrieben. Feste Kosten der Vorgänge werden jetzt mit ausgetauscht, ebenso Ressourcen an inaktiven Vorgängen und Sammelvorgängen. XML-Dateien aus 0.11.0 und 0.12.0 mit solchen Beträgen bitte neu exportieren.
+- Arbeit rechnet mit Teiltagen; Meilensteine verursachen keine Arbeit. Ressourcennamen mit Komma („Müller, Hans“) bleiben ein Name.
+- „Bau → Gewerke“ löscht Budget, Vergabe, Abrechnung und Prognose nicht mehr.
+- Terminrisiko rechnet auch bei Plänen, die vom Endtermin rückwärts geplant sind. Entscheidungen mit negativem Puffer nennen den früheren spätesten Tag. Im Wochenplan zählen offene Zusagen der laufenden Woche nicht als gebrochen.
+- Zoomgeste auf dem Trackpad, dunkle Darstellung der Berichtsdialoge.
+
 **Bekannte Grenzen von M13 (Version 0.12.0)**
 - Geprüft im Browser und mit automatischen Tests; nicht auf dem Mac und nicht an echten WBRE-Projekten. Die Excel-Exporte der neuen Dialoge sind nur zum Teil ausprobiert.
 - Die Simulation nimmt unabhängige Vorgänge an und sagt nichts über Kosten; bei sehr großen Plänen bricht sie nach etwa 1,5 Sekunden ab und nennt die Zahl der Läufe.

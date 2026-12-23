@@ -60,6 +60,9 @@ const ptMin = (min: number) => `PT${Math.floor(Math.round(min) / 60)}H${Math.rou
 const UNIT_FORMAT = { min: 3, h: 5, d: 7, w: 9, mo: 11 } as const;
 const FORMAT_UNIT: Record<number, 'min' | 'h' | 'w' | 'mo'> = { 3: 'min', 4: 'min', 5: 'h', 6: 'h', 9: 'w', 10: 'w', 11: 'mo', 12: 'mo' };
 
+/** Amounts of money stand in the file as hundredths. */
+const cents = (euro: number) => Math.round(euro * 100);
+
 export function exportMspdi(p: Project): string {
   const x: string[] = [];
   const tag = (name: string, value: string | number) => x.push(`<${name}>${typeof value === 'number' ? value : esc(value)}</${name}>`);
@@ -177,6 +180,7 @@ export function exportMspdi(p: Project): string {
     tag('Milestone', ms ? 1 : 0);
     tag('Summary', t.summary ? 1 : 0);
     tag('Critical', t.critical ? 1 : 0);
+    if (t.cost) tag('FixedCost', cents(t.cost));
     tag('PercentComplete', t.percent);
     if (t.actualStart !== undefined && !t.summary) tag('ActualStart', startTime(t.actualStart));
     if (t.actualFinish !== undefined && !t.summary && t.percent >= 100) tag('ActualFinish', endTime(t.actualFinish));
@@ -223,13 +227,14 @@ export function exportMspdi(p: Project): string {
 
   x.push('<Resources>');
   for (const r of resList) {
+    // elements in the order of the schema; amounts are in cents, the rate is per hour
     x.push(
       `<Resource><UID>${r.id}</UID><ID>${r.id}</ID><Name>${esc(r.name)}</Name><Type>${r.type === 'material' ? 0 : r.type === 'cost' ? 2 : 1}</Type>` +
         (r.initials ? `<Initials>${esc(r.initials)}</Initials>` : '') +
-        (r.group ? `<Group>${esc(r.group)}</Group>` : '') +
         (r.type === 'material' && r.unit ? `<MaterialLabel>${esc(r.unit)}</MaterialLabel>` : '') +
+        (r.group ? `<Group>${esc(r.group)}</Group>` : '') +
         (r.type === 'work' ? `<MaxUnits>${r.maxUnits ?? 1}</MaxUnits>` : '') +
-        `<StandardRate>${r.rate ?? 0}</StandardRate><StandardRateFormat>2</StandardRateFormat><CostPerUse>${r.perUse ?? 0}</CostPerUse>` +
+        `<StandardRate>${r.rate ?? 0}</StandardRate><StandardRateFormat>2</StandardRateFormat><CostPerUse>${cents(r.perUse ?? 0)}</CostPerUse>` +
         (r.notes ? `<Notes>${esc(r.notes)}</Notes>` : '') +
         '</Resource>',
     );
@@ -237,12 +242,16 @@ export function exportMspdi(p: Project): string {
   x.push('</Resources>');
   x.push('<Assignments>');
   let auid = 1;
-  for (const a of assignments(full)) {
+  for (const a of assignments(full, true)) {
     const t = a.task;
+    const work = a.resource.type === 'work';
+    const minutes = Math.round(a.work * 60);
     x.push(
-      `<Assignment><UID>${auid++}</UID><TaskUID>${t.id}</TaskUID><ResourceUID>${a.resource.id}</ResourceUID><Units>${a.resource.type === 'work' ? a.units : (a.qty ?? 1)}</Units>` +
-        (a.resource.type === 'work' ? `<Work>PT${Math.floor(a.work)}H${Math.round((a.work % 1) * 60)}M0S</Work>` : '') +
-        `<Cost>${Math.round(a.cost * 100) / 100}</Cost><Start>${startTime(t.start)}</Start><Finish>${endTime(t.finish)}</Finish></Assignment>`,
+      `<Assignment><UID>${auid++}</UID><TaskUID>${t.id}</TaskUID><ResourceUID>${a.resource.id}</ResourceUID>` +
+        `<Cost>${cents(a.cost)}</Cost><Finish>${endTime(t.finish, t.finishTime)}</Finish><Start>${startTime(t.start, t.startTime)}</Start>` +
+        `<Units>${work ? a.units : a.resource.type === 'cost' ? 1 : (a.qty ?? 1)}</Units>` +
+        (work ? `<Work>PT${Math.floor(minutes / 60)}H${minutes % 60}M0S</Work>` : '') +
+        '</Assignment>',
     );
   }
   x.push('</Assignments>');
@@ -319,19 +328,26 @@ export function importMspdi(xml: string): Project {
   const numOf = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
   for (const r of asArray<any>(src.Resources?.Resource)) {
     const name = String(r.Name ?? '').replace(/[;[\]]/g, ' ').trim();
-    if (!name || [...resByUid.values()].some((o) => o.name.toLowerCase() === name.toLowerCase())) continue;
+    if (!name) continue;
+    const same = [...resByUid.values()].find((o) => o.name.toLowerCase() === name.toLowerCase());
+    if (same) {
+      // two resources of one name become one here; the assignments of both stay
+      resByUid.set(String(r.UID), same);
+      continue;
+    }
     const type = String(r.Type) === '0' ? 'material' : String(r.Type) === '2' ? 'cost' : 'work';
-    const res: Resource = { id: resByUid.size + 1, name, type };
+    const res: Resource = { id: new Set(resByUid.values()).size + 1, name, type };
     if (r.Initials) res.initials = String(r.Initials);
     if (r.Group) res.group = String(r.Group);
     if (type === 'work') res.maxUnits = numOf(r.MaxUnits) ?? 1;
     if (type === 'material' && r.MaterialLabel) res.unit = String(r.MaterialLabel);
     res.rate = numOf(r.StandardRate);
-    res.perUse = numOf(r.CostPerUse);
+    const perUse = numOf(r.CostPerUse);
+    if (perUse) res.perUse = perUse / 100;
     if (r.Notes) res.notes = String(r.Notes);
     resByUid.set(String(r.UID), res);
   }
-  if (resByUid.size) p.resources = [...resByUid.values()];
+  if (resByUid.size) p.resources = [...new Set(resByUid.values())];
   const assignedList = new Map<string, AssignText[]>();
   for (const a of asArray<any>(src.Assignments?.Assignment)) {
     const res = resByUid.get(String(a.ResourceUID));
@@ -339,7 +355,7 @@ export function importMspdi(xml: string): Project {
     const list = assignedList.get(String(a.TaskUID)) ?? [];
     if (list.some((o) => o.name === res.name)) continue;
     const units = numOf(a.Units) ?? 1;
-    list.push(res.type === 'work' ? { name: res.name, units } : { name: res.name, units: 1, qty: res.type === 'cost' ? (numOf(a.Cost) ?? 0) : units });
+    list.push(res.type === 'work' ? { name: res.name, units } : { name: res.name, units: 1, qty: res.type === 'cost' ? Math.max(0, (numOf(a.Cost) ?? 0) / 100 - (res.perUse ?? 0)) : units });
     assignedList.set(String(a.TaskUID), list);
   }
 
@@ -427,6 +443,8 @@ export function importMspdi(xml: string): Project {
     if (String(s.Active) === '0') t.inactive = true;
     if (s.Priority !== undefined && Number.isFinite(+s.Priority) && +s.Priority !== 500) t.priority = +s.Priority;
     if (s.HyperlinkAddress) t.link = String(s.HyperlinkAddress);
+    const fixed = numOf(s.FixedCost);
+    if (fixed) t.cost = fixed / 100;
     t.resources = formatAssign(assignedList.get(String(s.UID)) ?? [], p.resources);
     for (const l of asArray<any>(s.PredecessorLink)) {
       const pred = +l.PredecessorUID;

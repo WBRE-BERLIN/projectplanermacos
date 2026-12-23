@@ -229,12 +229,15 @@ export function setColumns(columns: ColState[]) {
 function initial(): AppState {
   let project: Project | undefined;
   let fileName = 'Unbenannt';
+  let dirty = false;
   try {
     const saved = localStorage.getItem(AUTOSAVE_KEY);
     if (saved) {
       const data = JSON.parse(saved);
       project = deserialize(data.text);
       fileName = data.fileName ?? fileName;
+      // still not in a file: ask before it is thrown away
+      dirty = !!data.dirty;
     }
   } catch {
     project = undefined;
@@ -258,7 +261,7 @@ function initial(): AppState {
     laneGroup: 'gewerk',
     colorBy: 'gewerk',
     fileName,
-    dirty: false,
+    dirty,
     dialog: null,
     ribbonTab: 'Vorgang',
     columns: savedColumns(),
@@ -290,7 +293,7 @@ function emit() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try {
-      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ fileName: state.fileName, text: serialize(state.project) }));
+      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ fileName: state.fileName, dirty: state.dirty, text: serialize(state.project) }));
     } catch {
       // storage full or unavailable: the explicit save still works
     }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { findUpdate, isTauri, restartApp } from '../files';
+import { ask, findUpdate, isTauri, restartApp } from '../files';
 import { getState, set } from '../store';
 
 const AUTO_KEY = 'projectplaner.autoUpdate';
@@ -95,8 +95,8 @@ export function useUpdater() {
     if (on && pending.current) void install();
   };
 
-  const restart = () => {
-    if (getState().dirty && !window.confirm('Der Plan hat ungespeicherte Änderungen. Trotzdem neu starten?')) return;
+  const restart = async () => {
+    if (getState().dirty && !(await ask('Der Plan hat ungespeicherte Änderungen. Trotzdem neu starten?'))) return;
     restartApp().catch((e) => set({ message: `Neustart fehlgeschlagen: ${e}` }));
   };
 

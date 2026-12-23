@@ -1,5 +1,5 @@
 import { taskCal } from './calendar';
-import { workParts } from './scheduler';
+import { DAY, workParts } from './scheduler';
 import type { Project, Resource, ResourceType, Task } from './types';
 
 export const RES_TYPE_DE: Record<ResourceType, string> = { work: 'Arbeit', material: 'Material', cost: 'Kosten' };
@@ -13,12 +13,36 @@ export interface AssignText {
   qty?: number;
 }
 
-const num = (s: string) => Number(s.replace(/\./g, '').replace(',', '.'));
+/** Reads "1.250,50", "1.250" and "85.5": a dot groups thousands only where it can. NaN when it is no number. */
+export function readDe(s: string): number {
+  if (s.includes(',')) return Number(s.replace(/\./g, '').replace(',', '.'));
+  return Number(/^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : s);
+}
 
-/** Reads the resource text of a task, as MS Project writes it. */
-export function parseAssign(text: string): AssignText[] {
+/** Cuts the text into entries. A comma separates too, unless it belongs to a known name such as "Müller, Hans". */
+function pieces(text: string, known?: Resource[]): string[] {
+  const out: string[] = [];
+  for (const part of text.split(';')) {
+    const tokens = part.split(/,(?![^[]*\])/);
+    for (let i = 0; i < tokens.length; i++) {
+      let end = i;
+      for (let j = tokens.length - 1; j > i; j--) {
+        if (findResource(known, tokens.slice(i, j + 1).join(',').replace(/\[[^\]]*\]\s*$/, ''))) {
+          end = j;
+          break;
+        }
+      }
+      out.push(tokens.slice(i, end + 1).join(','));
+      i = end;
+    }
+  }
+  return out;
+}
+
+/** Reads the resource text of a task, as MS Project writes it; `known` is the resource table of the plan. */
+export function parseAssign(text: string, known?: Resource[]): AssignText[] {
   const out: AssignText[] = [];
-  for (const raw of text.split(/[;]|,(?![^[]*\])/)) {
+  for (const raw of pieces(text, known)) {
     const m = /^\s*(.*?)\s*(?:\[\s*([^\]]*)\s*\])?\s*$/.exec(raw);
     const name = m?.[1] ?? '';
     if (!name) continue;
@@ -26,8 +50,8 @@ export function parseAssign(text: string): AssignText[] {
     const entry: AssignText = { name, units: 1 };
     const pct = /^(\d+(?:[.,]\d+)?)\s*%$/.exec(inner);
     const plain = /^(\d[\d.]*(?:,\d+)?)/.exec(inner);
-    if (pct) entry.units = Math.max(0, num(pct[1]) / 100);
-    else if (plain && Number.isFinite(num(plain[1]))) entry.qty = num(plain[1]);
+    if (pct) entry.units = Math.max(0, readDe(pct[1]) / 100);
+    else if (plain && Number.isFinite(readDe(plain[1]))) entry.qty = readDe(plain[1]);
     if (!out.some((o) => o.name.toLowerCase() === name.toLowerCase())) out.push(entry);
   }
   return out;
@@ -57,7 +81,7 @@ export function syncResources(p: Project): Project {
   let next = list.reduce((m, r) => Math.max(m, r.id), 0) + 1;
   for (const t of p.tasks) {
     if (!t.resources) continue;
-    for (const a of parseAssign(t.resources)) if (!findResource(list, a.name)) list.push({ id: next++, name: a.name, type: 'work', maxUnits: 1 });
+    for (const a of parseAssign(t.resources, list)) if (!findResource(list, a.name)) list.push({ id: next++, name: a.name, type: 'work', maxUnits: 1 });
   }
   return list.length === (p.resources?.length ?? 0) ? p : { ...p, resources: list };
 }
@@ -67,7 +91,7 @@ export function tidyAssignments(p: Project): Project {
   let changed = false;
   const tasks = p.tasks.map((t) => {
     if (!t.resources) return t;
-    const text = formatAssign(parseAssign(t.resources), p.resources);
+    const text = formatAssign(parseAssign(t.resources, p.resources), p.resources);
     if (text === t.resources) return t;
     changed = true;
     return { ...t, resources: text };
@@ -86,7 +110,7 @@ export function renameResource(p: Project, id: number, name: string): Project | 
   const resources = p.resources!.map((x) => (x.id === id ? { ...x, name: clean } : x));
   const tasks = p.tasks.map((t) => {
     if (!t.resources) return t;
-    const list = parseAssign(t.resources);
+    const list = parseAssign(t.resources, p.resources);
     if (!list.some((a) => a.name.toLowerCase() === old)) return t;
     return { ...t, resources: formatAssign(list.map((a) => (a.name.toLowerCase() === old ? { ...a, name: clean } : a)), resources) };
   });
@@ -99,7 +123,7 @@ export function removeResources(p: Project, ids: number[]): Project {
   const resources = (p.resources ?? []).filter((r) => !ids.includes(r.id));
   const tasks = p.tasks.map((t) => {
     if (!t.resources) return t;
-    const list = parseAssign(t.resources);
+    const list = parseAssign(t.resources, p.resources);
     const keep = list.filter((a) => !gone.has(a.name.toLowerCase()));
     return keep.length === list.length ? t : { ...t, resources: formatAssign(keep, resources) };
   });
@@ -112,7 +136,7 @@ export function assign(p: Project, taskIds: number[], name: string, value: { uni
   const key = name.toLowerCase();
   const tasks = p.tasks.map((t) => {
     if (!ids.has(t.id) || t.summary) return t;
-    const list = parseAssign(t.resources).filter((a) => a.name.toLowerCase() !== key);
+    const list = parseAssign(t.resources, p.resources).filter((a) => a.name.toLowerCase() !== key);
     if (value) list.push({ name, units: value.units ?? 1, qty: value.qty });
     return { ...t, resources: formatAssign(list, p.resources) };
   });
@@ -137,16 +161,27 @@ export function workDaysOf(p: Project, t: Task): number[] {
   return days;
 }
 
+/** The working days of a task with the share of each day it takes: half a day of work is 0.5, a milestone nothing. */
+export function loadOf(p: Project, t: Task): { day: number; share: number }[] {
+  const c = taskCal(p, t);
+  const from = t.start * DAY + (t.startTime ?? 0);
+  const to = t.finish * DAY + (t.finishTime ?? DAY);
+  if (t.duration === 0) return [];
+  return workDaysOf(p, t)
+    .map((day) => ({ day, share: c.mSpan(Math.max(from, day * DAY), Math.min(to, (day + 1) * DAY)) / c.perDay }))
+    .filter((x) => x.share > 0);
+}
+
 const UNKNOWN = (name: string): Resource => ({ id: -1, name, type: 'work', maxUnits: 1 });
 
-/** All assignments of the plan with work and cost; summaries and inactive tasks carry none. */
-export function assignments(p: Project): Assignment[] {
+/** All assignments of the plan with work and cost; summaries and inactive tasks carry none, unless `all` is set (for the exchange). */
+export function assignments(p: Project, all = false): Assignment[] {
   const out: Assignment[] = [];
   for (const t of p.tasks) {
-    if (t.summary || t.inactive || !t.resources) continue;
-    const list = parseAssign(t.resources);
+    if (!t.resources || (!all && (t.summary || t.inactive))) continue;
+    const list = parseAssign(t.resources, p.resources);
     if (!list.length) continue;
-    const hours = (workDaysOf(p, t).length * taskCal(p, t).perDay) / 60;
+    const hours = (loadOf(p, t).reduce((s, x) => s + x.share, 0) * taskCal(p, t).perDay) / 60;
     for (const a of list) {
       const resource = findResource(p.resources, a.name) ?? UNKNOWN(a.name);
       const rate = resource.rate ?? 0;
@@ -218,8 +253,8 @@ export interface Usage {
   hours: Map<number, number>;
   /** share of the working time per day number, 1 = 100 % */
   units: Map<number, number>;
-  /** per task: hours a working day */
-  rows: { task: Task; units: number; perDay: number; days: number[] }[];
+  /** per task: hours of every day */
+  rows: { task: Task; units: number; load: { day: number; hours: number }[] }[];
   work: number;
   cost: number;
   /** days on which more is planned than the resource has */
@@ -237,15 +272,15 @@ export function usage(p: Project): Usage[] {
     u.work += a.work;
     u.cost += a.cost;
     if (a.resource.type !== 'work') {
-      u.rows.push({ task: a.task, units: 0, perDay: 0, days: [] });
+      u.rows.push({ task: a.task, units: 0, load: [] });
       continue;
     }
-    const days = workDaysOf(p, a.task);
-    const perDay = (taskCal(p, a.task).perDay / 60) * a.units;
-    u.rows.push({ task: a.task, units: a.units, perDay, days });
-    for (const d of days) {
-      u.hours.set(d, (u.hours.get(d) ?? 0) + perDay);
-      u.units.set(d, (u.units.get(d) ?? 0) + a.units);
+    const full = (taskCal(p, a.task).perDay / 60) * a.units;
+    const load = loadOf(p, a.task).map((x) => ({ ...x, hours: x.share * full }));
+    u.rows.push({ task: a.task, units: a.units, load });
+    for (const x of load) {
+      u.hours.set(x.day, (u.hours.get(x.day) ?? 0) + x.hours);
+      u.units.set(x.day, (u.units.get(x.day) ?? 0) + x.share * a.units);
     }
   }
   for (const u of by.values()) {
@@ -262,7 +297,7 @@ export function overloadedTasks(list: Usage[]): Set<number> {
   for (const u of list) {
     if (!u.over.length) continue;
     const over = new Set(u.over);
-    for (const r of u.rows) if (r.days.some((d) => over.has(d))) ids.add(r.task.id);
+    for (const r of u.rows) if (r.load.some((x) => over.has(x.day))) ids.add(r.task.id);
   }
   return ids;
 }

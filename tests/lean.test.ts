@@ -32,6 +32,16 @@ describe('weekly plan', () => {
     expect(proposals(setPercent(plan(), [plan().tasks[0].id], 100), w1).map((z) => z.text)).toEqual(['B']);
   });
 
+  it('does not judge a week that still runs', () => {
+    const w = day(2027, 3, 1);
+    let p = addZusagen(plan(), [{ week: w, text: 'a', wer: '' }, { week: w, text: 'b', wer: '' }]);
+    p = updateZusage(p, 1, { done: true });
+    expect(ppc(inWeek(p, w), w + 6)).toBeUndefined();
+    expect(reasons(inWeek(p, w), w + 6)).toEqual([]);
+    expect(ppc(inWeek(p, w), w + 7)).toBe(0.5);
+    expect(reasons(inWeek(p, w), w + 7)).toEqual([{ grund: 'ohne Angabe', count: 1 }]);
+  });
+
   it('counts kept promises and reasons', () => {
     const w = day(2027, 3, 1);
     let p = addZusagen(plan(), [

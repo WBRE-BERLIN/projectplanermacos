@@ -1,3 +1,4 @@
+import { Close, saveXlsx } from './reportParts';
 import { useMemo, useState } from 'react';
 import { getCal } from '../core/calendar';
 import { CHANGE_DE, cashflow, diffTasks, rescheduleRemaining, stoerungsReport, summarize, trendData, updateProgress, wegZeit } from '../core/compare';
@@ -5,10 +6,8 @@ import type { Change } from '../core/compare';
 import { MONTHS_SHORT, day, fmt, fmtDuration, fmtLong, today, ymd } from '../core/dates';
 import { projectFinish } from '../core/scheduler';
 import type { Task } from '../core/types';
-import { writeXlsx } from '../core/xlsx';
 import type { Cell } from '../core/xlsx';
-import { saveBytes } from '../files';
-import { apply, set, useApp } from '../store';
+import { apply, useApp } from '../store';
 import { DateInput, Field, Modal } from './Dialogs';
 import './report.css';
 
@@ -16,24 +15,6 @@ const euro = (n: number) => `${n.toLocaleString('de-DE', { minimumFractionDigits
 const signed = (n: number) => (n > 0 ? `+${n} t` : n < 0 ? `−${-n} t` : '');
 const tone = (n: number) => (n > 0 ? 'later' : n < 0 ? 'earlier' : '');
 const SERIES = ['#3b6fd4', '#d9534f', '#2e9d63', '#e39a1c', '#8a56c8', '#1ba3b5', '#c2497f', '#6b7a8c', '#9a7b2f', '#4a4fbf'];
-
-async function saveXlsx(rows: Cell[][], name: string, widths: number[]) {
-  try {
-    const r = await saveBytes(writeXlsx(rows, name, widths), name, 'Excel-Arbeitsmappe', 'xlsx');
-    if (r) set({ message: `Gespeichert: ${r.name}` });
-  } catch (e) {
-    set({ message: `Speichern nicht möglich: ${e instanceof Error ? e.message : String(e)}` });
-  }
-}
-
-const Close = ({ onClose, children }: { onClose: () => void; children?: React.ReactNode }) => (
-  <>
-    {children}
-    <button className="primary" onClick={onClose}>
-      Schließen
-    </button>
-  </>
-);
 
 // ---------- Änderungsbericht ----------
 

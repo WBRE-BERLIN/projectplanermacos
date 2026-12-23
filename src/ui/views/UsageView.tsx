@@ -1,9 +1,9 @@
+import { saveXlsx } from '../reportParts';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { MONTHS_SHORT, day, fmt, isoWeek, today, ymd } from '../../core/dates';
 import { RES_TYPE_DE, earnedValue, hoursText, usageOf, type Usage } from '../../core/resources';
 import { projectFinish } from '../../core/scheduler';
-import { writeXlsx, type Cell } from '../../core/xlsx';
-import { saveBytes } from '../../files';
+import { type Cell } from '../../core/xlsx';
 import { apply, set, useApp } from '../../store';
 import { Modal } from '../Dialogs';
 import { firstDay } from '../timescale';
@@ -112,7 +112,7 @@ export function UsageView() {
         }
         const rows = u.rows.map((r) => {
           const hs = new Array<number>(n).fill(0);
-          for (const d of r.days) put(hs, d, r.perDay);
+          for (const x of r.load) put(hs, x.day, x.hours);
           return { id: r.task.id, name: r.task.name, units: r.units, hours: hs };
         });
         return { usage: u, hours, peak, over, rows };
@@ -320,15 +320,6 @@ export function UsageView() {
       )}
     </div>
   );
-}
-
-async function saveXlsx(rows: Cell[][], name: string, widths: number[]) {
-  try {
-    const r = await saveBytes(writeXlsx(rows, name, widths), name, 'Excel-Arbeitsmappe', 'xlsx');
-    if (r) set({ message: `Gespeichert: ${r.name}` });
-  } catch (e) {
-    set({ message: `Speichern nicht möglich: ${e instanceof Error ? e.message : String(e)}` });
-  }
 }
 
 const signedEuro = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${euro(Math.abs(n))}`;

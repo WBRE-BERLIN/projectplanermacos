@@ -266,7 +266,7 @@ export function commitCell(p: Project, id: number, key: string, raw: string): Pr
     }
     case 'resources':
       // written back in one spelling; new names get a row in the resource table
-      return syncResources(updateTask(p, id, { resources: formatAssign(parseAssign(text), p.resources) }));
+      return syncResources(updateTask(p, id, { resources: formatAssign(parseAssign(text, p.resources), p.resources) }));
     case 'notes':
       return updateTask(p, id, { notes: text });
     case 'link':

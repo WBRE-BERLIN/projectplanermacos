@@ -24,6 +24,8 @@ export function wheelFactor(deltaY: number, deltaMode: number): number {
   return Math.exp(-Math.max(-30, Math.min(30, px)) / 100);
 }
 
+const GESTURES = ['gesturestart', 'gesturechange', 'gestureend'];
+
 /** Things a press on which is not a press on the empty chart. */
 const BUSY = '.bar, .link, .drawing-item, .draw-catch, .time-head, .lane-head, .lane-labels, button, input, select';
 
@@ -90,6 +92,18 @@ export function useChartNav(ref: React.RefObject<HTMLDivElement | null>, scale: 
       });
     };
 
+    // Safari's engine, and so the Mac app, reports a pinch as gesture events instead of Ctrl + wheel
+    let pinch: { zoom: number; day: number; offset: number } | null = null;
+    const onGesture = (ev: Event) => {
+      const e = ev as Event & { scale: number; clientX: number };
+      e.preventDefault();
+      if (e.type === 'gesturestart') {
+        const offset = Math.max(0, e.clientX - el.getBoundingClientRect().left - side);
+        pinch = { zoom: getState().zoom, day: live.current.day(el.scrollLeft + offset), offset };
+      } else if (e.type === 'gestureend') pinch = null;
+      else if (pinch && e.scale > 0) zoomTo(pinch.zoom * e.scale, pinch);
+    };
+
     const typing = (t: EventTarget | null) => {
       const n = t as HTMLElement | null;
       return !!n && (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable);
@@ -100,6 +114,8 @@ export function useChartNav(ref: React.RefObject<HTMLDivElement | null>, scale: 
       if (e.type === 'keyup' && spaceUsed) e.preventDefault();
       if (e.type === 'keyup') spaceUsed = false;
       space = e.type === 'keydown';
+      // a pressed space bar would also scroll the page
+      if (space && !(e.target as Element | null)?.closest?.('button, a, summary')) e.preventDefault();
       el.classList.toggle('pan-ready', space);
     };
     const onBlur = () => {
@@ -122,6 +138,8 @@ export function useChartNav(ref: React.RefObject<HTMLDivElement | null>, scale: 
       const top = el.scrollTop;
       let moved = false;
       const onMove = (ev: PointerEvent) => {
+        // the button was let go where we could not see it, e.g. over a context menu
+        if (!ev.buttons) return onUp();
         const dx = ev.clientX - x0;
         const dy = ev.clientY - y0;
         if (!moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
@@ -134,14 +152,17 @@ export function useChartNav(ref: React.RefObject<HTMLDivElement | null>, scale: 
       const onUp = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
         el.classList.remove('panning');
       };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
     };
 
     el.addEventListener('wheel', onWheel, { passive: false });
     el.addEventListener('pointerdown', onDown, true);
+    for (const g of GESTURES) el.addEventListener(g, onGesture);
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKey);
     window.addEventListener('blur', onBlur);
@@ -149,6 +170,7 @@ export function useChartNav(ref: React.RefObject<HTMLDivElement | null>, scale: 
       cancelAnimationFrame(frame);
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('pointerdown', onDown, true);
+      for (const g of GESTURES) el.removeEventListener(g, onGesture);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKey);
       window.removeEventListener('blur', onBlur);

@@ -1,3 +1,4 @@
+import { Close } from '../reportParts';
 import { useState } from 'react';
 import { fmt } from '../../core/dates';
 import { estimate, simulate, type RiskResult } from '../../core/risk';
@@ -11,15 +12,6 @@ import './risk.css';
 
 const pct = (n: number) => `${Math.round(n * 100)} %`;
 const tage = (n: number | undefined) => (n === undefined ? '' : `${String(Math.round(n * 100) / 100).replace('.', ',')} t`);
-
-const Close = ({ onClose, children }: { onClose: () => void; children?: React.ReactNode }) => (
-  <>
-    {children}
-    <button className="primary" onClick={onClose}>
-      Schließen
-    </button>
-  </>
-);
 
 /** "Terminrisiko": three-point estimates and a simulation of the project end. */
 export function RiskDialog({ onClose }: { onClose: () => void }) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectFinish } from '../src/core/scheduler';
+import { projectFinish, schedule } from '../src/core/scheduler';
 import { estimate, rng, simulate } from '../src/core/risk';
 import { hoaiTemplate } from '../src/core/templates';
 
@@ -50,5 +50,11 @@ describe('schedule risk', () => {
     expect(estimate({ ...t, optimistic: t.duration - 2, pessimistic: t.duration + 8 }, { minus: 0.5, plus: 0.5 })).toEqual({ a: t.duration - 2, m: t.duration, b: t.duration + 8 });
     expect(estimate({ ...t, percent: 100 }, { minus: 0.1, plus: 0.1 })).toBeUndefined();
     expect(estimate(t)).toBeUndefined();
+  });
+
+  it('also varies the end of a plan that is scheduled from its finish', () => {
+    const back = schedule({ ...p, fromFinish: true, finish: projectFinish(p) });
+    const r = simulate(back, { runs: 40, seed: 2, spread: { minus: 0, plus: 0.5 }, budgetMs: 0 });
+    expect(r.p80).toBeGreaterThan(r.planEnd);
   });
 });

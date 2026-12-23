@@ -512,7 +512,9 @@ export function GewerkeDialog({ onClose }: Props) {
         const to = rename.get(t.gewerk);
         return to ? { ...t, gewerk: to } : t;
       });
-      const gewerke: Gewerk[] = rows.map((r) => ({ name: r.name.trim(), color: r.color, kg: r.kg?.trim() || undefined, firma: r.firma?.trim() || undefined }));
+      const gewerke: Gewerk[] = rows.map(({ was, ...r }) => ({
+        // amounts of the cost tracking stay, also those entered since the dialog opened
+        ...r, ...q.gewerke.find((g) => g.name === was), name: r.name.trim(), color: r.color, kg: r.kg?.trim() || undefined, firma: r.firma?.trim() || undefined }));
       return schedule({ ...q, tasks, gewerke });
     });
     onClose();

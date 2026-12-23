@@ -1,33 +1,14 @@
+import { Close, saveXlsx } from '../reportParts';
 import { useMemo, useState } from 'react';
 import { getCal } from '../../core/calendar';
 import { fmt, isoWeek, today } from '../../core/dates';
-import { addZusagen, decisions, DECISION_DE, GRUENDE, inWeek, ppc, ppcTrend, proposals, reasons, removeZusage, updateZusage, weekOf } from '../../core/lean';
+import { addZusagen, decisions, DECISION_DE, GRUENDE, inWeek, isOpen, ppc, ppcTrend, proposals, reasons, removeZusage, updateZusage, weekOf } from '../../core/lean';
 import { setPercent, updateTasks } from '../../core/ops';
 import type { Zusage } from '../../core/types';
-import { writeXlsx } from '../../core/xlsx';
 import type { Cell } from '../../core/xlsx';
-import { saveBytes } from '../../files';
 import { apply, set, useApp } from '../../store';
 import { Modal } from '../Dialogs';
 import './lean.css';
-
-async function saveXlsx(rows: Cell[][], name: string, widths: number[]) {
-  try {
-    const r = await saveBytes(writeXlsx(rows, name, widths), name, 'Excel-Arbeitsmappe', 'xlsx');
-    if (r) set({ message: `Gespeichert: ${r.name}` });
-  } catch (e) {
-    set({ message: `Speichern nicht möglich: ${e instanceof Error ? e.message : String(e)}` });
-  }
-}
-
-const Close = ({ onClose, children }: { onClose: () => void; children?: React.ReactNode }) => (
-  <>
-    {children}
-    <button className="primary" onClick={onClose}>
-      Schließen
-    </button>
-  </>
-);
 
 const pct = (v: number | undefined) => (v === undefined ? '–' : `${Math.round(v * 100)} %`);
 
@@ -172,9 +153,10 @@ export function ZusagenDialog({ onClose }: { onClose: () => void }) {
   const [week, setWeek] = useState(() => weekOf(today()));
   const list = useMemo(() => inWeek(p, week), [p, week]);
   const offer = useMemo(() => proposals(p, week), [p, week]);
-  const trend = useMemo(() => ppcTrend(p, week, 8), [p, week]);
-  const why = useMemo(() => reasons((p.zusagen ?? []).filter((z) => z.week <= week && z.week > week - 56)), [p, week]);
-  const share = ppc(list);
+  const trend = useMemo(() => ppcTrend(p, week, 8, today()), [p, week]);
+  const why = useMemo(() => reasons((p.zusagen ?? []).filter((z) => z.week <= week && z.week > week - 56), today()), [p, week]);
+  const share = ppc(list, today());
+  const pending = list.filter((z) => isOpen(z, today())).length;
   const nr = (id: number | undefined) => (id === undefined ? 0 : p.tasks.findIndex((t) => t.id === id) + 1);
   const patch = (id: number, x: Partial<Zusage>) => apply((proj) => updateZusage(proj, id, x));
   const title = `KW ${isoWeek(week)} · ${fmt(week)} – ${fmt(week + 6)}`;
@@ -182,7 +164,7 @@ export function ZusagenDialog({ onClose }: { onClose: () => void }) {
   const excel = () => {
     const out: Cell[][] = [
       ['Zusage', 'Wer', 'Vorgang Nr.', 'Vorgang', 'Erledigt', 'Grund'],
-      ...list.map((z): Cell[] => [z.text, z.wer, nr(z.taskId) || null, p.tasks.find((t) => t.id === z.taskId)?.name ?? '', z.done ? 'ja' : 'nein', z.done ? '' : (z.grund ?? '')]),
+      ...list.map((z): Cell[] => [z.text, z.wer, nr(z.taskId) || null, p.tasks.find((t) => t.id === z.taskId)?.name ?? '', z.done ? 'ja' : isOpen(z, today()) ? 'offen' : 'nein', z.done ? '' : (z.grund ?? '')]),
       [],
       ['Eingehaltene Zusagen', pct(share)],
     ];
@@ -286,7 +268,7 @@ export function ZusagenDialog({ onClose }: { onClose: () => void }) {
             <h4>Eingehaltene Zusagen</h4>
             <div className="lean-ppc">
               {pct(share)}
-              <small>{list.length ? `${list.filter((z) => z.done).length} von ${list.length} in dieser Woche` : 'keine Zusagen in dieser Woche'}</small>
+              <small>{list.length ? `${list.filter((z) => z.done).length} von ${list.length} in dieser Woche${pending ? `, ${pending} noch offen` : ''}` : 'keine Zusagen in dieser Woche'}</small>
             </div>
           </div>
           <div>
@@ -296,7 +278,7 @@ export function ZusagenDialog({ onClose }: { onClose: () => void }) {
                 const h = x.ppc === undefined ? 0 : Math.max(1, x.ppc * H);
                 return (
                   <g key={x.week}>
-                    <title>{`KW ${isoWeek(x.week)}: ${x.ppc === undefined ? 'keine Zusagen' : `${pct(x.ppc)} (${x.done} von ${x.count})`}`}</title>
+                    <title>{`KW ${isoWeek(x.week)}: ${x.ppc === undefined ? (x.count ? `${x.done} von ${x.count}, Woche läuft noch` : 'keine Zusagen') : `${pct(x.ppc)} (${x.done} von ${x.count})`}`}</title>
                     <rect className="rest" x={i * bw + 3} y={0} width={bw - 6} height={H} rx={2} />
                     {x.ppc !== undefined && <rect className="bar" x={i * bw + 3} y={H - h} width={bw - 6} height={h} rx={2} />}
                     <text x={i * bw + bw / 2} y={H + 11} textAnchor="middle">

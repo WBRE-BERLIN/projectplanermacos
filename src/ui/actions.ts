@@ -9,7 +9,7 @@ import { ahoTemplate, mieterausbauTemplate, sanierungTemplate } from '../core/ba
 import { newProject } from '../core/ops';
 import type { Project } from '../core/types';
 import { hoaiTemplate } from '../core/templates';
-import { isTauri, openAnyProject, readProjectAt, openBytes, openMsProject, saveBytes, saveText } from '../files';
+import { ask, isTauri, openAnyProject, readProjectAt, openBytes, openMsProject, saveBytes, saveText } from '../files';
 import { importTable } from '../core/tabular';
 import { readCsv, readXlsx, writeCsv, writeXlsx } from '../core/xlsx';
 import { exportTable } from './exportTable';
@@ -21,8 +21,8 @@ import { apply, getState, load, newBlank, set, ZOOMS, type MenuItem } from '../s
 type TextKey = (typeof TEXT_FIELDS)[number][0];
 const todayDay = () => today();
 
-function confirmDiscard(): boolean {
-  return !getState().dirty || window.confirm('Ungespeicherte Änderungen verwerfen?');
+async function confirmDiscard(): Promise<boolean> {
+  return !getState().dirty || ask('Ungespeicherte Änderungen verwerfen?');
 }
 
 async function guard(fn: () => Promise<void>) {
@@ -74,17 +74,17 @@ async function pickProject(): Promise<{ project: Project; name: string; file: st
 }
 
 export const actions = {
-  newBlank: () => confirmDiscard() && newBlank(),
-  newTemplate: () => confirmDiscard() && load(hoaiTemplate(), 'Unbenannt'),
+  newBlank: () => guard(async () => void ((await confirmDiscard()) && newBlank())),
+  newTemplate: () => guard(async () => void ((await confirmDiscard()) && load(hoaiTemplate(), 'Unbenannt'))),
   /** A new plan from a built-in or an own template, starting on the Monday of this week. */
-  newFrom: (make: () => Project) => {
-    if (!confirmDiscard()) return;
-    load(asTemplate(make(), newProject().start), 'Unbenannt');
-  },
-  newFromOwn: (t: OwnTemplate) => {
-    if (!confirmDiscard()) return;
-    guard(async () => load(asTemplate(deserialize(t.text), newProject().start, t.name), 'Unbenannt'));
-  },
+  newFrom: (make: () => Project) =>
+    guard(async () => {
+      if (await confirmDiscard()) load(asTemplate(make(), newProject().start), 'Unbenannt');
+    }),
+  newFromOwn: (t: OwnTemplate) =>
+    guard(async () => {
+      if (await confirmDiscard()) load(asTemplate(deserialize(t.text), newProject().start, t.name), 'Unbenannt');
+    }),
   saveTemplate: (name: string) => {
     const p = getState().project;
     storeTemplates([...ownTemplates().filter((t) => t.name !== name), { name, text: serialize(asTemplate(p, p.start, name)) }]);
@@ -182,7 +182,7 @@ export const actions = {
   },
   open: () =>
     guard(async () => {
-      if (!confirmDiscard()) return;
+      if (!(await confirmDiscard())) return;
       set({ message: undefined });
       const f = await openAnyProject();
       if (!f) return;
@@ -198,7 +198,7 @@ export const actions = {
     }),
   importXml: () =>
     guard(async () => {
-      if (!confirmDiscard()) return;
+      if (!(await confirmDiscard())) return;
       set({ message: undefined });
       const f = await openMsProject();
       if (f) load(importMspdi(f.xml), f.name.replace(/\.(xml|mpp|mpt)$/i, ''));
@@ -221,7 +221,7 @@ export const actions = {
   /** A new plan from an Excel or CSV table with headings such as Vorgangsname, Dauer, Anfang, Vorgänger. */
   importExcel: () =>
     guard(async () => {
-      if (!confirmDiscard()) return;
+      if (!(await confirmDiscard())) return;
       const f = await openBytes('Excel oder CSV', ['xlsx', 'csv', 'txt']);
       if (!f) return;
       const cells = /\.xlsx$/i.test(f.name) ? readXlsx(f.bytes) : readCsv(new TextDecoder().decode(f.bytes));

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { hoursText, parseAssign, removeResources, renameResource, RES_TYPE_DE, usageOf } from '../../core/resources';
+import { hoursText, parseAssign, readDe, removeResources, renameResource, RES_TYPE_DE, usageOf } from '../../core/resources';
 import type { Project, Resource, ResourceType } from '../../core/types';
+import { ask } from '../../files';
 import { apply, useApp } from '../../store';
 import './resources.css';
 
@@ -28,7 +29,7 @@ const euro = (n: number) => `${n.toLocaleString('de-DE', { minimumFractionDigits
 function readNumber(text: string): number | undefined {
   const m = /-?\d[\d.]*(?:,\d+)?/.exec(text.trim());
   if (!m) return undefined;
-  const n = Number(m[0].replace(/\./g, '').replace(',', '.'));
+  const n = m[0].startsWith('-') ? -readDe(m[0].slice(1)) : readDe(m[0]);
   return Number.isFinite(n) ? n : undefined;
 }
 
@@ -201,11 +202,11 @@ export function ResourceView() {
     return undefined;
   };
 
-  const remove = () => {
+  const remove = async () => {
     if (!sel.length) return;
     const names = new Set(list.filter((r) => sel.includes(r.id)).map((r) => r.name.toLowerCase()));
-    const used = p.tasks.filter((t) => t.resources && parseAssign(t.resources).some((a) => names.has(a.name.toLowerCase()))).length;
-    if (used && !window.confirm(`${sel.length === 1 ? 'Die Ressource ist' : 'Die Ressourcen sind'} ${used} ${used === 1 ? 'Vorgang' : 'Vorgängen'} zugeordnet. Löschen und überall entfernen?`)) return;
+    const used = p.tasks.filter((t) => t.resources && parseAssign(t.resources, list).some((a) => names.has(a.name.toLowerCase()))).length;
+    if (used && !(await ask(`${sel.length === 1 ? 'Die Ressource ist' : 'Die Ressourcen sind'} ${used} ${used === 1 ? 'Vorgang' : 'Vorgängen'} zugeordnet. Löschen und überall entfernen?`))) return;
     apply((proj) => removeResources(proj, sel));
     setSel([]);
     setCur((c) => ({ ...c, row: Math.min(c.row, Math.max(0, list.length - sel.length)) }));

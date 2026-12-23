@@ -1,3 +1,4 @@
+import { Close, saveXlsx } from '../reportParts';
 import { useMemo, useState } from 'react';
 import { MONTHS, MONTHS_SHORT, fmt } from '../../core/dates';
 import { HOAI_GEBAEUDE, WETTER_ANNAHME, honorarPlan, kostenGruppen, kostenRows, kostenSum, wetterAusfall, wetterEintragen, wetterVorschlag } from '../../core/money';
@@ -5,9 +6,7 @@ import type { KostenRow, KostenSum } from '../../core/money';
 import { planCost } from '../../core/resources';
 import { LPH_NAMES } from '../../core/types';
 import type { Gewerk, Task } from '../../core/types';
-import { writeXlsx } from '../../core/xlsx';
 import type { Cell } from '../../core/xlsx';
-import { saveBytes } from '../../files';
 import { apply, set, useApp } from '../../store';
 import { Modal } from '../Dialogs';
 import '../report.css';
@@ -24,24 +23,6 @@ function readNumber(text: string): number | undefined {
   const n = s.includes(',') ? Number(s.replace(/\./g, '').replace(',', '.')) : /^\d{1,3}(\.\d{3})+$/.test(s) ? Number(s.replace(/\./g, '')) : Number(s);
   return Number.isFinite(n) && n >= 0 ? n : NaN;
 }
-
-async function saveXlsx(rows: Cell[][], name: string, widths: number[]) {
-  try {
-    const r = await saveBytes(writeXlsx(rows, name, widths), name, 'Excel-Arbeitsmappe', 'xlsx');
-    if (r) set({ message: `Gespeichert: ${r.name}` });
-  } catch (e) {
-    set({ message: `Speichern nicht möglich: ${e instanceof Error ? e.message : String(e)}` });
-  }
-}
-
-const Close = ({ onClose, children }: { onClose: () => void; children?: React.ReactNode }) => (
-  <>
-    {children}
-    <button className="primary" onClick={onClose}>
-      Schließen
-    </button>
-  </>
-);
 
 /** A number field that is written to the plan when it is left or Enter is pressed. */
 function Amount({ value, onCommit, placeholder, label, className }: { value: number | undefined; onCommit: (n: number | undefined) => void; placeholder?: string; label: string; className?: string }) {
@@ -158,7 +139,7 @@ export function KostenDialog({ onClose }: { onClose: () => void }) {
               <span>Abgerechnet: {euro(total.abgerechnet)}</span>
               <span className={total.abweichung > 0 ? 'bad' : total.abweichung < 0 ? 'good' : ''}>Prognose: {euro(total.prognose)}{total.abweichung ? ` (${diff(total.abweichung)} zum Budget der Gewerke)` : ''}</span>
               {overProject !== undefined && <span className={overProject > 0 ? 'bad' : 'good'}>Budget des Projekts: {euro(p.budget!)} – Prognose {overProject > 0 ? `${euro(overProject)} darüber` : `${euro(-overProject)} darunter`}</span>}
-              {plan > 0 && <span>Kosten laut Terminplan: {euro(plan)}</span>}
+              {plan > 0 && <span>Kosten laut Terminplan: {euro(plan)}{plan - total.plan > 0.005 ? `, davon ${euro(plan - total.plan)} ohne Gewerk` : ''}</span>}
             </div>
             <div className="report-scroll">
               <table className="report-table money-table">

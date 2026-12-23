@@ -27,9 +27,10 @@ export function decisions(p: Project, cal: Cal, now: number, weeks = 6): Decisio
   const out: Decision[] = [];
   p.tasks.forEach((t, i) => {
     if (!t.entscheidung || t.inactive) return;
-    const slack = Math.max(0, Math.floor(t.slack ?? 0));
+    const slack = Math.floor(t.slack ?? 0);
     const planned = t.finish;
-    const latest = slack > 0 ? cal.add(cal.atOrAfter(planned), slack) : planned;
+    // negative slack: the decision is needed before the day it is planned for
+    const latest = slack ? cal.dayOf(cal.atOrAfter(planned) + slack) : planned;
     const waiting = p.tasks.filter((s) => !s.inactive && s.preds.some((l) => l.pred === t.id));
     const state: DecisionState = t.percent >= 100 ? 'done' : planned < now ? 'overdue' : planned <= now + weeks * 7 ? 'due' : 'later';
     out.push({ task: t, nr: i + 1, planned, latest, waiting, state });
@@ -47,9 +48,12 @@ export function weekOf(d: number): number {
   return d - ((wd + 6) % 7);
 }
 
-/** Share of kept promises, 0..1; undefined for a week without promises. */
-export function ppc(list: Zusage[]): number | undefined {
-  return list.length ? list.filter((z) => z.done).length / list.length : undefined;
+/** Not kept yet, but the week is not over and no reason is given: nothing to judge. */
+export const isOpen = (z: Zusage, now: number): boolean => !z.done && !z.grund && z.week + 6 >= now;
+
+/** Share of kept promises, 0..1; undefined without promises and while some are still open on day `now`. */
+export function ppc(list: Zusage[], now = Infinity): number | undefined {
+  return list.length && !list.some((z) => isOpen(z, now)) ? list.filter((z) => z.done).length / list.length : undefined;
 }
 
 export const inWeek = (p: Project, week: number): Zusage[] => (p.zusagen ?? []).filter((z) => z.week === week);
@@ -86,19 +90,19 @@ export function removeZusage(p: Project, id: number): Project {
 }
 
 /** The `n` weeks up to and including `week`, oldest first, with their share of kept promises. */
-export function ppcTrend(p: Project, week: number, n = 8): { week: number; count: number; done: number; ppc: number | undefined }[] {
+export function ppcTrend(p: Project, week: number, n = 8, now = Infinity): { week: number; count: number; done: number; ppc: number | undefined }[] {
   const out = [];
   for (let k = n - 1; k >= 0; k--) {
     const w = week - k * 7;
     const list = inWeek(p, w);
-    out.push({ week: w, count: list.length, done: list.filter((z) => z.done).length, ppc: ppc(list) });
+    out.push({ week: w, count: list.length, done: list.filter((z) => z.done).length, ppc: ppc(list, now) });
   }
   return out;
 }
 
-/** Why promises were not kept, most frequent first; promises without a reason count as "ohne Angabe". */
-export function reasons(list: Zusage[]): { grund: string; count: number }[] {
+/** Why promises were not kept, most frequent first; promises without a reason count as "ohne Angabe", open ones not at all. */
+export function reasons(list: Zusage[], now = Infinity): { grund: string; count: number }[] {
   const by = new Map<string, number>();
-  for (const z of list) if (!z.done) by.set(z.grund || 'ohne Angabe', (by.get(z.grund || 'ohne Angabe') ?? 0) + 1);
+  for (const z of list) if (!z.done && !isOpen(z, now)) by.set(z.grund || 'ohne Angabe', (by.get(z.grund || 'ohne Angabe') ?? 0) + 1);
   return [...by.entries()].map(([grund, count]) => ({ grund, count })).sort((a, b) => b.count - a.count || a.grund.localeCompare(b.grund));
 }

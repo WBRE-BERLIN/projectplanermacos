@@ -35,6 +35,22 @@ describe('plan check', () => {
     expect(r.score).toBeLessThan(100);
   });
 
+  it('accepts links that sit on the summary', () => {
+    let p = chain();
+    const [a, b, c] = p.tasks;
+    const s = appendTask(p, { name: 'S', duration: 1 });
+    const sum = s.project.tasks.find((t) => t.id === s.id)!;
+    // S holds B; A leads into S, S into C
+    p = schedule({
+      ...s.project,
+      tasks: [a, { ...sum, preds: [{ pred: a.id, type: 'FS', lag: 0 }] }, { ...b, level: 2, preds: [] }, { ...c, preds: [{ pred: s.id, type: 'FS', lag: 0 }] }],
+    });
+    const keys = checkPlan(p, p.start - 1).findings.map((f) => f.key);
+    expect(keys).toContain('summaryLink');
+    expect(keys).not.toContain('noSucc');
+    expect(keys).not.toContain('noPred');
+  });
+
   it('runs on the template', () => {
     const p = hoaiTemplate();
     const r = checkPlan(p, p.start);

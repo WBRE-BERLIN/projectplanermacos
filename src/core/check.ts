@@ -1,4 +1,5 @@
 import { usageOf } from './resources';
+import { parents } from './scheduler';
 import type { Project, Task } from './types';
 
 export type Severity = 'bad' | 'warn' | 'info';
@@ -45,6 +46,14 @@ export function checkPlan(p: Project, now: number, o: CheckOptions = CHECK_DEFAU
   const open = leaves.filter((t) => t.percent < 100);
   const hasSucc = new Set<number>();
   for (const t of p.tasks) if (!t.inactive) for (const l of t.preds) hasSucc.add(l.pred);
+  // a link on a summary holds for everything below it
+  const par = parents(p.tasks);
+  const linked = (t: Task, test: (x: Task) => boolean): boolean => {
+    for (let i = index.get(t.id)!; i >= 0; i = par[i]) if (test(p.tasks[i])) return true;
+    return false;
+  };
+  const index = new Map(p.tasks.map((t, i) => [t.id, i]));
+  const followed = (t: Task) => linked(t, (x) => hasSucc.has(x.id));
   const first = leaves.reduce((m, t) => Math.min(m, t.start), Infinity);
   const last = leaves.reduce((m, t) => Math.max(m, t.finish), -Infinity);
   const findings: Finding[] = [];
@@ -55,15 +64,15 @@ export function checkPlan(p: Project, now: number, o: CheckOptions = CHECK_DEFAU
     findings.push({ key, severity: limit !== undefined && share <= limit && severity !== 'bad' ? 'info' : severity, title, why, tasks, share, limit });
   };
 
-  add('noSucc', 'warn', 'Vorgänge ohne Nachfolger', 'Ein Vorgang ohne Nachfolger kann sich verspäten, ohne dass der Plan es zeigt. Nur der letzte Vorgang oder Meilenstein darf offen enden.', open.filter((t) => !hasSucc.has(t.id) && t.finish < last), 0.05);
-  add('noPred', 'warn', 'Vorgänge ohne Vorgänger', 'Ohne Vorgänger hängt der Vorgang nur am Projektanfang oder an einem festen Termin. Nur der erste Vorgang darf so beginnen.', open.filter((t) => !t.preds.length && t.start > first && !t.manual), 0.05);
+  add('noSucc', 'warn', 'Vorgänge ohne Nachfolger', 'Ein Vorgang ohne Nachfolger kann sich verspäten, ohne dass der Plan es zeigt. Nur der letzte Vorgang oder Meilenstein darf offen enden.', open.filter((t) => !followed(t) && t.finish < last), 0.05);
+  add('noPred', 'warn', 'Vorgänge ohne Vorgänger', 'Ohne Vorgänger hängt der Vorgang nur am Projektanfang oder an einem festen Termin. Nur der erste Vorgang darf so beginnen.', open.filter((t) => !linked(t, (x) => x.preds.length > 0) && t.start > first && !t.manual), 0.05);
   add('hard', 'warn', 'Harte Termineinschränkungen', '„Muss anfangen am“, „Muss enden am“ und „… nicht später als“ halten den Vorgang fest, auch wenn die Vorgänger rutschen. Besser: Stichtag setzen und verknüpfen.', open.filter((t) => ['MSO', 'MFO', 'SNLT', 'FNLT'].includes(t.constraint)), 0.05);
   add('soft', 'info', 'Feste Anfangs- oder Endtermine („nicht früher als“)', 'Unkritisch, wenn es einen Grund gibt (Lieferung, Genehmigung). Viele davon ersetzen aber Verknüpfungen.', open.filter((t) => ['SNET', 'FNET'].includes(t.constraint) && !t.manual), 0.15);
   add('manual', 'warn', 'Manuell geplante Vorgänge', 'Manuell geplante Vorgänge folgen ihren Verknüpfungen nicht. Für einen Plan, der fortgeschrieben wird, automatisch planen.', open.filter((t) => t.manual), 0.05);
   add('negSlack', 'bad', 'Negativer Puffer', 'Der Vorgang müsste früher fertig sein, als der Plan es hergibt: ein Stichtag oder eine Einschränkung ist nicht zu halten.', open.filter((t) => (t.slack ?? 0) < 0));
   add('deadline', 'bad', 'Stichtag überschritten', 'Das Ende liegt nach dem Stichtag des Vorgangs.', open.filter((t) => t.deadline !== undefined && t.finish > t.deadline));
   add('long', 'warn', `Vorgänge länger als ${o.maxDuration} Arbeitstage`, 'Lange Vorgänge lassen sich schlecht verfolgen und verstecken Abhängigkeiten. In Abschnitte oder Segmente teilen.', open.filter((t) => !t.elapsed && t.duration > o.maxDuration), 0.05);
-  add('bigSlack', 'warn', `Gesamtpuffer über ${o.maxSlack} Arbeitstage`, 'Sehr viel Puffer heißt meist: Es fehlt ein Nachfolger.', open.filter((t) => (t.slack ?? 0) > o.maxSlack && hasSucc.has(t.id)), 0.05);
+  add('bigSlack', 'warn', `Gesamtpuffer über ${o.maxSlack} Arbeitstage`, 'Sehr viel Puffer heißt meist: Es fehlt ein Nachfolger.', open.filter((t) => (t.slack ?? 0) > o.maxSlack && followed(t)), 0.05);
   add('lead', 'warn', 'Negative Zeitabstände (Überlappung)', 'Ein Nachfolger, der vor dem Ende des Vorgängers beginnt, ist schwer zu prüfen. Besser den Vorgänger teilen und Anfang–Anfang verknüpfen.', open.filter((t) => t.preds.some((l) => l.lag < 0)));
   add('lag', 'info', 'Zeitabstände über 10 Tage', 'Lange Wartezeiten in einer Verknüpfung sind unsichtbare Vorgänge (z. B. Lieferzeit, Trocknung). Als eigenen Vorgang zeigen.', open.filter((t) => t.preds.some((l) => l.unit !== '%' && l.lag > 10)), 0.05);
   add('linkType', 'info', 'Andere Verknüpfungen als Ende–Anfang', 'Anfang–Anfang und Ende–Ende sind in Ordnung, in großer Zahl machen sie den kritischen Weg schwer lesbar. Anfang–Ende ist fast immer ein Versehen.', open.filter((t) => t.preds.some((l) => l.type !== 'FS')), 0.1);

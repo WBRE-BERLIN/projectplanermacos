@@ -4,10 +4,10 @@
 .check-head button { margin-left: auto; }
 .check-twist { width: 12px; color: var(--text-2, #5d6875); }
 .check-count { color: var(--text-2, #5d6875); font-size: 12px; }
-.check-badge { font-size: 11px; border-radius: 9px; padding: 1px 8px; background: #eef2f6; color: #374151; }
-.check-badge.bad { background: #fde8e6; color: #a3261c; }
-.check-badge.warn { background: #fdf1d8; color: #8a5a00; }
+.check-badge { font-size: 11px; border-radius: 9px; padding: 1px 8px; background: var(--band); color: var(--text-2); }
+.check-badge.bad { background: color-mix(in srgb, var(--crit) 18%, var(--panel)); color: var(--crit); }
+.check-badge.warn { background: color-mix(in srgb, #e39a1c 24%, var(--panel)); color: var(--text); }
 .check-why, .check-note { color: var(--text-2, #5d6875); font-size: 12px; margin: 3px 0 4px 20px; }
 .check-note { margin-left: 0; }
-.report.check { min-width: 0; }
 .check-head b { min-width: 0; }
+.backdrop .modal .report.check { align-items: stretch; }
