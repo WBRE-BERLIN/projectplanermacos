@@ -76,10 +76,10 @@ Einmal einrichten (Settings → Secrets and variables → Actions):
 1. Schlüsselpaar für Updates erzeugen, auf dem eigenen Rechner: `npx @tauri-apps/cli signer generate -w ~/.tauri/projectplaner.key`. Den Inhalt von `projectplaner.key.pub` als Variable `UPDATER_PUBLIC_KEY`, den Inhalt von `projectplaner.key` als Secret `TAURI_SIGNING_PRIVATE_KEY` eintragen (mit Passwort zusätzlich `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Den privaten Schlüssel aufbewahren: Geht er verloren, nehmen installierte Apps keine Updates mehr an und müssen einmal von Hand neu installiert werden.
 2. Variable `UPDATE_FEED_URL`: die öffentliche Adresse des Ordners im Update-Speicher, mit `/projectplaner` am Ende.
 3. Secrets `UPDATE_FTP_HOST`, `UPDATE_FTP_USER`, `UPDATE_FTP_PASSWORD` – dieselben Werte wie im PlanLayer-Repo; optional Variable `UPDATE_FTP_DIR`, falls der Ordner nicht `projectplaner` heißen soll.
-4. Für eine signierte und notarisierte App die Secrets `APPLE_CERTIFICATE` (Developer-ID-Zertifikat als .p12, Base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (app-spezifisches Passwort) und `APPLE_TEAM_ID`. Updates funktionieren auch ohne.
+4. Für eine signierte und notarisierte App vier Secrets: `APPLE_CERTIFICATE` („Developer ID Application“-Zertifikat samt privatem Schlüssel als .p12, Base64), `APPLE_CERTIFICATE_PASSWORD` (Passwort der .p12-Datei), `APPLE_ID` (E-Mail des Apple-Kontos) und `APPLE_PASSWORD` (app-spezifisches Passwort). Name und Team liest der Workflow aus dem Zertifikat. Ohne alle vier bleibt die App unsigniert; fehlt nur ein Teil davon, bricht der Lauf ab. Updates funktionieren auch ohne.
 
 Der Schritt „Settings“ am Anfang jedes Release-Laufs zeigt, welche dieser Einstellungen fehlen.
 
-Noch offen für die signierte App: Die mitgelieferte Java-Laufzeit muss für die Notarisierung mitsigniert werden; das ist erst mit dem Zertifikat prüfbar.
+Ist das Zertifikat eingerichtet, signiert der Workflow auch die mitgelieferte Java-Laufzeit (`scripts/sign-java-runtime.sh`) und veröffentlicht nur, wenn macOS App, Update-Paket und Image annimmt (`scripts/check-signed-app.sh`). Mit einem echten Zertifikat ist das noch nicht gelaufen.
 
 Dann unter „Actions“ den Workflow „Release“ mit einer Version wie `0.2.0` starten, oder einen Tag `v0.2.0` pushen.

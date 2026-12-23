@@ -57,6 +57,9 @@ jobs:
           JDK_X86_64: ${{ steps.jdk_x64.outputs.path }}
           JDK_AARCH64: ${{ steps.jdk_arm.outputs.path }}
         run: scripts/build-mpp-converter.sh
+      # Without a certificate, but under the same restrictions as in a release.
+      - name: Sign the Java runtimes for testing
+        run: scripts/sign-java-runtime.sh -
       - name: Build app
         run: npm run tauri build -- --target universal-apple-darwin
       - name: Check the packed mpp converter
@@ -64,7 +67,8 @@ jobs:
           APP=src-tauri/target/universal-apple-darwin/release/bundle/macos/ProjectPlaner.app
           MPP="$APP/Contents/Resources/mpp"
           ls "$MPP"
-          "$MPP/jre-aarch64/bin/java" -version
+          codesign --display --verbose=2 "$MPP/jre-aarch64/bin/java" 2>&1 | grep "flags=.*runtime"
+          scripts/check-mpp-converter.sh "$APP"
           file "$MPP/jre-x86_64/bin/java" | grep x86_64
           du -sh "$APP"
       - uses: actions/upload-artifact@v4

@@ -13,8 +13,8 @@ name: Release
 #   secret   TAURI_SIGNING_PRIVATE_KEY   private key from the same command (and ..._PASSWORD if one was set)
 #   variable UPDATE_FTP_DIR              folder for that address, relative to the FTP account's home (default projectplaner)
 #   secrets  UPDATE_FTP_HOST, UPDATE_FTP_USER, UPDATE_FTP_PASSWORD   FTP account of the web space (FTPS)
-#   secrets  APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
-#            APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID   Developer ID signing and notarization
+#   secrets  APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD,
+#            APPLE_ID, APPLE_PASSWORD (app-specific password)   Developer ID signing and notarization
 # Without the Apple secrets the app is not signed; without the update settings it is published on GitHub only.
 
 on:
@@ -71,6 +71,9 @@ jobs:
           UPDATE_FTP_USER: ${{ secrets.UPDATE_FTP_USER }}
           UPDATE_FTP_PASSWORD: ${{ secrets.UPDATE_FTP_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           PUBLISH: ${{ github.event_name == 'push' || github.ref_name == github.event.repository.default_branch }}
         run: |
           # An address without a folder gets the folder the files are uploaded to.
@@ -99,8 +102,63 @@ jobs:
           if [[ ${#missing[@]} -gt 0 ]]; then
             echo "::warning::Updates are not set up yet. Missing: ${missing[*]}. The app is built without the update function."
           fi
-          [[ -n "$APPLE_CERTIFICATE" ]] || echo "::notice::No Apple certificate: the app is not signed. Updates work all the same."
+          # Signing needs all four; some of them alone are a mistake, not a wish for an unsigned app.
+          apple=0
+          missing=()
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD; do
+            if [[ -n "${!v}" ]]; then echo "ok       $v"; apple=$((apple + 1)); else echo "missing  $v"; missing+=("$v"); fi
+          done
+          if [[ $apple == 4 ]]; then
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          elif [[ $apple == 0 ]]; then
+            echo "::notice::No Apple certificate: the app is not signed. Updates work all the same."
+          else
+            echo "::error::Signing is only half set up. Missing: ${missing[*]}"
+            exit 1
+          fi
           [[ "$PUBLISH" == "true" ]] || echo "::notice::Started from a branch that is not the default branch: files are built and kept as an artifact, nothing is published."
+
+      # Before the long build, so a wrong password or certificate shows at once. Identity and team are read
+      # from the certificate. The keychain exists for this run only.
+      - name: Signing certificate
+        if: env.SIGNED == '1'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          p12="$RUNNER_TEMP/certificate.p12"
+          trap 'rm -f "$p12"' EXIT
+          secret="$(uuidgen)"
+          printf '%s' "$APPLE_CERTIFICATE" | tr -d ' \t\r\n' | base64 -d > "$p12" \
+            || { echo "::error::APPLE_CERTIFICATE is not base64 text."; exit 1; }
+          security create-keychain -p "$secret" "$keychain"
+          security set-keychain-settings -t 21600 "$keychain"
+          security unlock-keychain -p "$secret" "$keychain"
+          security import "$p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign \
+            || { echo "::error::The certificate cannot be opened: APPLE_CERTIFICATE_PASSWORD does not fit, or the file is no .p12."; exit 1; }
+          # Apple's intermediate certificate; an exported .p12 often holds only the own one.
+          if curl -fsS --retry 3 -o "$RUNNER_TEMP/g2.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer; then
+            security import "$RUNNER_TEMP/g2.cer" -k "$keychain" || true
+          fi
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$secret" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)".*/\1/p' | head -n 1)"
+          if [[ -z "$identity" ]]; then
+            echo "::error::No valid 'Developer ID Application' certificate with its private key in APPLE_CERTIFICATE."
+            exit 1
+          fi
+          team="$(sed -n 's/.*(\([A-Z0-9]\{10\}\))$/\1/p' <<< "$identity")"
+          [[ -n "$team" ]] || { echo "::error::No team id in the name of the certificate."; exit 1; }
+          echo "::add-mask::$identity"
+          echo "::add-mask::$team"
+          echo "SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "TEAM_ID=$team" >> "$GITHUB_ENV"
+          xcrun notarytool history --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$team" > /dev/null \
+            || { echo "::error::Apple refuses the notarization login. Check APPLE_ID and APPLE_PASSWORD (an app-specific password), and whether an agreement waits to be accepted in the developer account."; exit 1; }
+          echo "Certificate and notarization login are fine"
 
       - uses: actions/setup-node@v4
         with:
@@ -140,22 +198,24 @@ jobs:
           JDK_X86_64: ${{ steps.jdk_x64.outputs.path }}
           JDK_AARCH64: ${{ steps.jdk_arm.outputs.path }}
         run: scripts/build-mpp-converter.sh
+      - name: Sign the Java runtimes
+        if: env.SIGNED == '1'
+        run: scripts/sign-java-runtime.sh "$SIGNING_IDENTITY"
 
       - name: Build app
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          # The certificate already lies in the keychain of this run; Tauri signs and notarizes with it.
           # Empty Apple variables would make the build try to sign with nothing.
-          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-            [[ -z "${!v}" ]] && unset "$v"
-          done
+          if [[ "$SIGNED" == "1" ]]; then
+            export APPLE_SIGNING_IDENTITY="$SIGNING_IDENTITY" APPLE_TEAM_ID="$TEAM_ID"
+          else
+            unset APPLE_ID APPLE_PASSWORD
+          fi
           # A key copied from a terminal may carry the "%" that zsh prints after a file without a
           # final line break, or blanks. Neither is part of a base64 key.
           # Everything from that "%" on is dropped: the next prompt may have been copied as well.
@@ -173,6 +233,31 @@ jobs:
             unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
             npm run tauri build -- --target universal-apple-darwin
           fi
+
+      - name: Check the packed mpp converter
+        run: scripts/check-mpp-converter.sh src-tauri/target/universal-apple-darwin/release/bundle/macos/ProjectPlaner.app
+
+      # Nothing is published unless macOS accepts the app, the image and the package for updates.
+      - name: Check the signature
+        if: env.SIGNED == '1'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          B=src-tauri/target/universal-apple-darwin/release/bundle
+          scripts/check-signed-app.sh "$B/macos/ProjectPlaner.app" "$TEAM_ID"
+          if [[ "$WITH_UPDATER" == "1" ]]; then
+            mkdir -p "$RUNNER_TEMP/update"
+            tar xzf "$B"/macos/*.app.tar.gz -C "$RUNNER_TEMP/update"
+            scripts/check-signed-app.sh "$RUNNER_TEMP/update/ProjectPlaner.app" "$TEAM_ID"
+          fi
+          # Tauri notarizes the app, not the image around it.
+          xcrun notarytool submit "$B"/dmg/*.dmg --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$TEAM_ID" --wait --timeout 30m
+          xcrun stapler staple "$B"/dmg/*.dmg
+
+      - name: Remove the signing keychain
+        if: always() && env.SIGNED == '1'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
       - name: Collect files
         run: |
