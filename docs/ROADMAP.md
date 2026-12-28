@@ -15,7 +15,7 @@ Jeder Meilenstein trägt als Codenamen einen Berliner Ortsteil. Die Releases hei
 | M0 | Moabit | Grundgerüst | Pläne anlegen, rechnen, als Gantt und in Bahnen sehen, mit MS Project austauschen | ✅ |
 | M1 | Wedding | Tabelle wie in MS Project | Wer MS Project kennt, arbeitet ohne Umgewöhnung | ✅ |
 | M2 | Kreuzberg | Drucken und PDF | Ein Plan lässt sich an Bauherr und Firmen herausgeben | ✅ |
-| M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ (offen: Unterbrechungen im XML, Arbeitszeit je Wochentag, Nachweis an echten Plänen) |
+| M3 | Dahlem | Terminberechnung vollständig | Rechnet in jedem Fall wie MS Project, auch bei Stunden und eigenen Kalendern | ◐ (offen: Unterbrechungen im XML, Arbeitszeit je Wochentag) |
 | M4 | Friedenau | Fortschritt und Soll-Ist | Pläne fortschreiben und Abweichungen belegen | ✅ |
 | M5 | Britz | Bau-Funktionen | Leistungsphasen, Gewerke, Vergabe, Bauablauf als eigene Werkzeuge | ✅ |
 | M6 | Schöneberg | Ansichten und Formatierung | Alle gängigen Ansichten, Balken und Zeitskala frei gestaltbar | ✅ |
@@ -160,7 +160,10 @@ Ziel: In jedem Fall dieselben Termine wie MS Project.
 - ✅ Warnungen und Vorschläge bei manuell geplanten Vorgängen
 
 **Austausch mit MS Project**
-- ☐ Unterbrochene Vorgänge aus mpp/XML lesen und ins XML schreiben (das XML-Format von MS Project kennt die Unterbrechung nur über Zuweisungen)
+- ◐ Unterbrochene Vorgänge aus mpp/XML lesen und ins XML schreiben – der spätere Arbeitsbeginn ist gebaut, Unterbrechungen mittendrin sind offen (das XML-Format von MS Project kennt die Unterbrechung nur über Zuweisungen)
+- ✅ Nachweis an echten Plänen: 16 mpp-Dateien, 21.692 Vorgänge, 4 Abweichungen. Dabei ergänzt: Meilensteine um 08:00 und 17:00 Uhr, manuelle Vorgänge an freien Tagen, manuelle Sammelvorgänge, Termine vor dem Projektanfang, „So spät wie möglich“, mehrere kritische Wege, Vorgangskalender und jährliche freie Tage aus der Datei
+- ✅ Export für Takto (eigen): „In Takto anlegen“ schreibt Plan und Gewerke in den Begriffen von Takto
+- ☐ Direkte Übergabe an Takto ohne Dateien (braucht einen Zugang für Programme in Takto)
 - ◐ Eigene Felder auf die benutzerdefinierten Felder von MS Project abbilden (Text, Zahl, Datum, Kennzeichen) – gebaut, gegen ein echtes MS Project noch nicht geprüft
 - ✅ Fortlaufende und geschätzte Dauer, Dauereinheiten, Uhrzeiten, Arbeitszeiten des Kalenders, Zeitabstände in Prozent, Statusdatum, Rechenrichtung im XML
 

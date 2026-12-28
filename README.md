@@ -22,7 +22,8 @@ Terminplanung für Bauprojekte auf dem Mac, bedienbar wie MS Project. Gebaut mit
 | Bau: Leistungsphase 0–9, Gewerk und Bereich je Vorgang, Vorlage „HOAI LPH 0–9“ | gebaut |
 | Terminstände: Stand speichern, als graue Balken vergleichen, Abweichung in Tagen, wiederherstellen | gebaut, im Browser getestet |
 | MS-Project-XML: Import und Export | gebaut, mit Tests; Gegenprobe mit einem echten MS Project steht aus |
-| mpp-Dateien öffnen (.mpp, .mpt, Project 98 bis heute) | gebaut; Umwandlung mit sieben Beispieldateien geprüft, in der Mac-App noch nicht ausprobiert |
+| mpp-Dateien öffnen (.mpp, .mpt, Project 98 bis heute) | gebaut; mit 16 echten Plänen (21.692 Vorgänge) geprüft: 4 Vorgänge haben andere Termine als in MS Project |
+| Export für Takto: Plan und Gewerke so aufbereitet, dass Takto dieselben Termine rechnet | gebaut, mit dem Importer von Takto geprüft; im echten Takto noch nicht ausprobiert |
 | Fortschritt: begonnene Vorgänge bleiben an ihrem tatsächlichen Anfang | gebaut, mit Tests |
 | Mac-App (Fenster, Datei-Dialoge, Updates) | kompiliert; auf einem Mac noch nicht gestartet |
 | Export in die WBRE-Vorlage, Drucken/PDF, Ressourcenansichten, SharePoint, Claude, Zusammenarbeit, Windows | offen |
@@ -52,8 +53,9 @@ Nur die Oberfläche im Browser, ohne Rust: `npm run dev`, dann http://localhost:
 ## Dateien
 
 - `.wbplan` ist das eigene Format (JSON) und enthält den Plan samt Terminständen.
-- **mpp öffnen:** „Datei > Öffnen“ (⌘O) und „Datei > MS Project öffnen“ lesen .mpp, .mpt und XML. Die Umwandlung erledigt die Bibliothek [MPXJ](https://www.mpxj.org), die samt einer kleinen Java-Laufzeit in der App steckt; auf dem Rechner muss kein Java installiert sein. Gerechnet wird in ganzen Arbeitstagen: Weichen berechnete Termine von denen der Datei ab (etwa bei Vorgängen, die mitten am Tag beginnen), steht das nach dem Öffnen in der Statusleiste. Formatierungen und Ansichten aus MS Project werden nicht übernommen, kennwortgeschützte Dateien nicht gelesen. mpp schreiben geht nicht; zurück an MS Project geht es über XML.
+- **mpp öffnen:** „Datei > Öffnen“ (⌘O) und „Datei > MS Project öffnen“ lesen .mpp, .mpt und XML. Die Umwandlung erledigt die Bibliothek [MPXJ](https://www.mpxj.org), die samt einer kleinen Java-Laufzeit in der App steckt; auf dem Rechner muss kein Java installiert sein. Weichen berechnete Termine von denen der Datei ab, steht das nach dem Öffnen in der Statusleiste. Formatierungen und Ansichten aus MS Project werden nicht übernommen, kennwortgeschützte Dateien nicht gelesen. mpp schreiben geht nicht; zurück an MS Project geht es über XML.
 - **MS Project:** „Datei > XML exportieren“ schreibt eine Datei, die MS Project über „Öffnen“ direkt liest. Umgekehrt in MS Project „Speichern unter > XML-Format“ wählen und hier importieren. Gewerk, Bereich, Segmente und Leistungsphase stehen in MS Project in den Feldern Text1, Text2, Text3 und Zahl1.
+- **Takto:** „Datei > In Takto anlegen“ speichert den Plan als XML und die Gewerke als Excel-Liste; in Takto beide unter „Plan importieren“ angeben. Verknüpfungen an Sammelvorgängen, Zeitabstände in Prozent oder Kalendertagen, manuelle Vorgänge, andere Einschränkungen und Stichtage werden dabei in das übersetzt, was Takto kennt; der Dialog zählt es auf. Gewerke kommen bis zur vierten Gliederungsebene mit.
 
 ## Aufbau
 

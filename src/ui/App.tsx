@@ -19,6 +19,7 @@ import { MilestoneView } from './views/MilestoneView';
 import { NetworkView } from './views/NetworkView';
 import { ReportsView } from './views/ReportsView';
 import { TimelineView } from './views/TimelineView';
+import { TaktoDialog } from './TaktoDialog';
 import { TaskForm } from './TaskForm';
 import { ZOOM_MAX, ZOOM_MIN, zoomTo } from './chartNav';
 import { applyView, BarFormatDialog, FormatDialog, ViewsDialog } from './FormatDialogs';
@@ -171,6 +172,9 @@ function Ribbon({ updater }: { updater: ReturnType<typeof useUpdater> }) {
                 onClick={actions.importXml}
               />
               <Btn big icon="export" label="XML exportieren" title="Als MS-Project-XML speichern; MS Project öffnet die Datei direkt" onClick={actions.exportXml} />
+            </Group>
+            <Group title="Takto">
+              <Btn big icon="export" label="In Takto anlegen" title="Als Projekt in Takto anlegen: Plan und Gewerke so speichern, dass Takto sie ohne Verluste als neues Projekt übernimmt" onClick={() => set({ dialog: { type: 'tool', name: 'takto' } })} />
             </Group>
           </>
         )}
@@ -671,6 +675,7 @@ function Tool({ name, other }: { name: string; other?: { name: string; tasks: im
     case 'honorar': return <HonorarDialog onClose={onClose} />;
     case 'kosten276': return <KostenDialog onClose={onClose} />;
     case 'wetter': return <WetterDialog onClose={onClose} />;
+    case 'takto': return <TaktoDialog onClose={onClose} />;
     default: return null;
   }
 }

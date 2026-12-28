@@ -31,3 +31,10 @@
 .report-chart rect[fill='#fff'] { fill: var(--panel); }
 .report-chart rect[fill='#f7f9fb'] { fill: var(--head); }
 .backdrop .modal.wide:has(.report) { width: min(900px, 96vw); }
+
+/* "Als Projekt in Takto anlegen" */
+.takto .hint { margin: 0; }
+.takto-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
+.takto-steps li.done::marker { color: var(--accent); font-weight: 600; }
+.takto-notes summary { cursor: pointer; }
+.takto-notes ul { margin: 6px 0 0; padding-left: 20px; max-height: 220px; overflow: auto; line-height: 1.45; color: var(--muted); }
