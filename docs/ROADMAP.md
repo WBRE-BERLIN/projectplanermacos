@@ -432,6 +432,13 @@ Ziel: Was Bauleitung, Generalplanung und Projektsteuerung im Alltag neben dem Te
 
 🏁 **Meilenstein M13 „Lichterfelde“:** Baubesprechung, Bauherren-Jour-fixe und Kostenbericht lassen sich aus dem Plan heraus führen.
 
+**Import, Takto und Signatur (Version 0.12.2)**
+
+- MS-Project-Import übernimmt Termine, kritischen Weg und Kalender so, wie sie in der Datei stehen; mpp-Dateien mit Umlauten im Dateinamen lassen sich öffnen.
+- „In Takto anlegen“ legt den Plan direkt als Projekt in Takto an (ab Takto 1.18), mit Gewerken aus allen Ebenen; wahlweise weiter mit Dateien.
+- Erste Version, die signiert und von Apple geprüft ist.
+- Noch nicht erprobt: die Übergabe von einem Mac an das echte Takto.
+
 **Überarbeitung (Version 0.12.1)**
 
 - Rückfragen („Ungespeicherte Änderungen verwerfen?“) warten in der Mac-App jetzt auf die Antwort; vorher lief die Aktion auch bei „Abbrechen“ weiter. Ob ein Plan ungespeichert ist, übersteht den Neustart.
