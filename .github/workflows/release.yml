@@ -30,6 +30,10 @@ on:
         type: choice
         default: macos-latest
         options: [macos-latest, macos-15-intel]
+      publish:
+        description: Publish the result; off for a trial run that only builds, signs and checks
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -74,7 +78,7 @@ jobs:
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          PUBLISH: ${{ github.event_name == 'push' || github.ref_name == github.event.repository.default_branch }}
+          PUBLISH: ${{ github.event_name == 'push' || (inputs.publish && github.ref_name == github.event.repository.default_branch) }}
         run: |
           # An address without a folder gets the folder the files are uploaded to.
           UPDATE_FEED_URL="${FEED_RAW%/}"
@@ -116,7 +120,7 @@ jobs:
             echo "::error::Signing is only half set up. Missing: ${missing[*]}"
             exit 1
           fi
-          [[ "$PUBLISH" == "true" ]] || echo "::notice::Started from a branch that is not the default branch: files are built and kept as an artifact, nothing is published."
+          [[ "$PUBLISH" == "true" ]] || echo "::notice::Trial run, or not the default branch: files are built and kept as an artifact, nothing is published."
 
       # Before the long build, so a wrong password or certificate shows at once. Identity and team are read
       # from the certificate. The keychain exists for this run only.
@@ -283,14 +287,14 @@ jobs:
           path: releases
 
       - name: GitHub release
-        if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
+        if: github.event_name == 'push' || (inputs.publish && github.ref_name == github.event.repository.default_branch)
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v$VERSION" "releases/ProjectPlaner_${VERSION}.dmg" --title "ProjectPlaner $VERSION${CODENAME:+ „${CODENAME}“}" --generate-notes --target "$GITHUB_SHA"
 
       # Packages first, the version list last, so an app never sees a list that points to a file not yet there.
       - name: Upload to the update storage
-        if: (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch) && env.WITH_UPDATER == '1'
+        if: (github.event_name == 'push' || (inputs.publish && github.ref_name == github.event.repository.default_branch)) && env.WITH_UPDATER == '1'
         env:
           FTP_HOST: ${{ secrets.UPDATE_FTP_HOST }}
           FTP_USER: ${{ secrets.UPDATE_FTP_USER }}
