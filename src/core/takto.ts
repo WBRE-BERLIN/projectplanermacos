@@ -23,6 +23,10 @@ export interface TaktoPlan {
   xml: string;
   /** The list that gives the entries their trades, first row = heading; undefined when no task has one. */
   trades?: Cell[][];
+  /** The same for the direct way, from any level: number of the task in the file => trade. */
+  tradeByUid: Record<string, string>;
+  /** What only the list of trades leaves out. */
+  listNote?: string;
   counts: TaktoCounts;
   /** What was translated and what stays behind, one sentence each. */
   notes: string[];
@@ -302,6 +306,7 @@ export function toTakto(project: Project): TaktoPlan {
   let deep = 0;
   const path: string[] = [];
   const used = new Set<string>();
+  const tradeByUid: Record<string, string> = {};
   for (const e of entries) {
     path.length = Math.max(0, e.level - 1);
     if (e.kind === 'group') {
@@ -310,11 +315,12 @@ export function toTakto(project: Project): TaktoPlan {
     }
     const trade = e.t.gewerk?.trim();
     if (!trade || e.uid !== e.t.id) continue;
+    used.add(trade);
+    tradeByUid[e.uid] = trade;
     if (path.length > TRADE_LEVELS) {
       deep++;
       continue;
     }
-    used.add(trade);
     rows.push([e.name, trade, { day: e.day }, { day: e.last }, e.t.percent, ...Array.from({ length: TRADE_LEVELS }, (_, k) => path[k] ?? null)]);
   }
 
@@ -332,7 +338,6 @@ export function toTakto(project: Project): TaktoPlan {
   note(movedOff, 'Ein Vorgang beginnt an einem arbeitsfreien Tag; in Takto steht er auf dem nächsten Arbeitstag.', '# Vorgänge beginnen an arbeitsfreien Tagen; in Takto stehen sie auf dem nächsten Arbeitstag.');
   note(extra, 'Ein Stichtag oder Vertragstermin bekommt in Takto einen eigenen Meilenstein.', '# Stichtage und Vertragstermine bekommen in Takto eigene Meilensteine.');
   note(inactive, 'Ein inaktiver Vorgang bleibt weg.', '# inaktive Vorgänge bleiben weg.');
-  note(deep, `Ein Gewerk fehlt, weil der Vorgang tiefer als ${TRADE_LEVELS} Ebenen liegt.`, `# Gewerke fehlen, weil die Vorgänge tiefer als ${TRADE_LEVELS} Ebenen liegen.`);
   const stays = listText([
     count((t) => t.notes) && 'Notizen',
     count((t) => t.resources) && 'Ressourcen',
@@ -346,6 +351,8 @@ export function toTakto(project: Project): TaktoPlan {
   return {
     xml: x.join('\n'),
     trades: rows.length ? [['Vorgang', 'Gewerk', 'Start (IST)', 'Ende (IST)', 'Fortschritt in %', 'Strukturlevel 1 (Phase)', 'Strukturlevel 2', 'Strukturlevel 3', 'Strukturlevel 4'], ...rows] : undefined,
+    tradeByUid,
+    listNote: deep ? plural(deep, `Ein Vorgang liegt tiefer als ${TRADE_LEVELS} Ebenen; sein Gewerk passt nicht in die Excel-Liste.`, `# Vorgänge liegen tiefer als ${TRADE_LEVELS} Ebenen; ihre Gewerke passen nicht in die Excel-Liste.`) : undefined,
     counts: {
       groups: entries.filter((e) => e.kind === 'group').length,
       tasks: entries.filter((e) => e.kind === 'task').length,

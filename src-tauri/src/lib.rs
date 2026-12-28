@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::Manager;
 
+mod takto;
+
 /// The Java program of a runtime folder, if that runtime is there.
 fn java_in(runtime: &Path) -> Option<PathBuf> {
     let java = runtime
@@ -118,7 +120,13 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![convert_mpp, has_updater])
+        .invoke_handler(tauri::generate_handler![
+            convert_mpp,
+            has_updater,
+            takto::takto_connect,
+            takto::takto_send,
+            takto::takto_forget
+        ])
         .setup(|app| {
             // The update address and its public key are added at release time. A build
             // without them (local or test build) simply has no updater.

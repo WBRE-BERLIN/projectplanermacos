@@ -195,8 +195,10 @@ describe('plan for Takto', () => {
       ['Wände', 'Trockenbau', { day: START }, { day: START + 1 }, 0, 'Ausbau', '1. OG', null, null],
       ['Abnahme', 'Bauherr', { day: START }, { day: START }, 0, null, null, null, null],
     ]);
-    expect(r.counts.trades).toBe(2);
-    expect(r.notes).toContain('Ein Gewerk fehlt, weil der Vorgang tiefer als 4 Ebenen liegt.');
+    expect(r.counts.trades).toBe(3);
+    expect(r.listNote).toBe('Ein Vorgang liegt tiefer als 4 Ebenen; sein Gewerk passt nicht in die Excel-Liste.');
+    // the direct way knows them from every level
+    expect(r.tradeByUid).toEqual({ 3: 'Trockenbau', 5: 'Bauherr', 11: 'Maler' });
   });
 
   it('writes a file this app reads back with the same dates', () => {

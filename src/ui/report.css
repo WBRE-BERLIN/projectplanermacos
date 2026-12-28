@@ -36,5 +36,8 @@
 .takto .hint { margin: 0; }
 .takto-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
 .takto-steps li.done::marker { color: var(--accent); font-weight: 600; }
+.takto-made { margin: 0; padding-left: 20px; line-height: 1.45; }
+.takto .linklike { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.takto .linklike:disabled { color: var(--muted); cursor: default; }
 .takto-notes summary { cursor: pointer; }
 .takto-notes ul { margin: 6px 0 0; padding-left: 20px; max-height: 220px; overflow: auto; line-height: 1.45; color: var(--muted); }
