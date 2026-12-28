@@ -275,7 +275,7 @@ export function TaskDialog({ id }: { id: number }) {
             <input type="number" min={0} max={100} disabled={original.summary} value={t.percent} onChange={(e) => up({ percent: Math.min(100, Math.max(0, Math.round(+e.target.value) || 0)) })} />
           </Field>
           <Field label="Planungsmodus">
-            <select disabled={original.summary} value={t.manual ? 'm' : 'a'} onChange={(e) => up({ manual: e.target.value === 'm' })}>
+            <select disabled={original.summary && !original.manual} value={t.manual ? 'm' : 'a'} onChange={(e) => up({ manual: e.target.value === 'm' })}>
               <option value="a">Automatisch geplant</option>
               <option value="m">Manuell geplant</option>
             </select>

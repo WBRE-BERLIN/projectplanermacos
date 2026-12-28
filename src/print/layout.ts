@@ -2,7 +2,7 @@ import type { Cal } from '../core/calendar';
 import { taskCal } from '../core/calendar';
 import { PALETTES, type Brand } from './brand';
 import { fmt, isoWeek, MONTHS, MONTHS_SHORT, today, ymd, day } from '../core/dates';
-import { projectFinish, validSplits, workParts } from '../core/scheduler';
+import { endDay, projectFinish, validSplits, workParts } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
 import type { Group } from '../ui/LaneView';
 import type { Row } from '../ui/rows';
@@ -247,7 +247,7 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
       const cx = X(t.msEnd ? t.start + 1 : t.start);
       return { x1: cx - rh * 0.26, x2: cx + rh * 0.26, y: row * rh + rh / 2, ms: true };
     }
-    return { x1: X(t.start), x2: X(t.finish + 1), y, ms: false };
+    return { x1: X(t.start), x2: X(endDay(t)), y, ms: false };
   };
   const summaryBar = (x1: number, x2: number, top: number, key: string, crit: boolean) => {
     const h = rh * 0.2;
@@ -308,9 +308,9 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
 
     if (t.summary) {
       symbols.add('summary');
-      summaryBar(X(t.start), X(t.finish + 1), top + rh * 0.32, String(t.id), crit);
-      if (t.vertrag) paragraph(t, X(t.finish + 1) + pad * 0.6, top);
-      if (texts) sideText(X(t.start), X(t.finish + 1), pad * 1.4 + (t.vertrag ? paraW : 0));
+      summaryBar(X(t.start), X(endDay(t)), top + rh * 0.32, String(t.id), crit);
+      if (t.vertrag) paragraph(t, X(endDay(t)) + pad * 0.6, top);
+      if (texts) sideText(X(t.start), X(endDay(t)), pad * 1.4 + (t.vertrag ? paraW : 0));
     } else if (t.duration === 0) {
       symbols.add('milestone');
       const cx = X(t.msEnd ? t.start + 1 : t.start);
@@ -334,7 +334,7 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
       const barH = shape === 'thin' ? barH0 / 2 : barH0;
       const barTop = shape === 'thin' ? barTop0 + barH0 / 4 : barTop0;
       const x1 = X(t.start);
-      const x2 = X(t.finish + 1);
+      const x2 = X(endDay(t));
       const parts = validSplits(t).length ? workParts(t, taskCal(input.project, t)) : null;
       if (parts) {
         symbols.add('split');
@@ -390,7 +390,7 @@ function ganttSheet(input: PrintInput, from: number, dayMm: number, rh: number, 
       const t = r.task;
       const top = row * rh;
       if (t.summary || t.inactive || t.duration <= 0 || t.percent >= 100 || !(t.percent > 0 || t.start <= status)) return;
-      const x = X(t.start) + (X(t.finish + 1) - X(t.start)) * (t.percent / 100);
+      const x = X(t.start) + (X(endDay(t)) - X(t.start)) * (t.percent / 100);
       if (x !== sx) pts.push([sx, top + rh * 0.08], [x, top + rh / 2], [sx, top + rh * 0.92]);
     });
     pts.push([sx, rows.length * rh]);
@@ -441,7 +441,7 @@ function laneSheet(input: PrintInput, from: number, dayMm: number, rh: number, t
           chart.push({ k: 'text', x: cx + q + pad, y: top + baseY, text: t.name, size: size * 0.9, color: INK, maxW: Math.max(8, 26 * (size / 7)) });
         } else {
           const x1 = X(t.start);
-          const w = Math.max(0.3, X(t.finish + 1) - x1);
+          const w = Math.max(0.3, X(endDay(t)) - x1);
           chart.push({ k: 'rect', x: x1, y: top + rh * 0.12, w, h: rh * 0.76, fill: color, r: rh * 0.1, ...(crit ? { stroke: CRIT, lw: 0.35 } : {}) });
           if (t.percent > 0) chart.push({ k: 'rect', x: x1, y: top + rh * 0.76, w: w * (t.percent / 100), h: rh * 0.1, fill: INK });
           chart.push({ k: 'text', x: x1 + pad, y: top + baseY, text: t.name, size: size * 0.92, color: textOn(color), maxW: w - 2 * pad, inBar: true });

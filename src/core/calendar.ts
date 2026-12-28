@@ -263,6 +263,16 @@ export class Cal {
     return n <= 0 ? m : this.startAt(this.wm(m) - n);
   }
 
+  /** End of `n` working minutes on day `d`, as if it were a working day. */
+  offDay(d: number, n: number): number {
+    let r = n;
+    for (const [f, t] of this.shifts) {
+      if (r <= t - f) return d * 1440 + f + r;
+      r -= t - f;
+    }
+    return d * 1440 + this.dayEnd;
+  }
+
   /** `m` as an end: the last working moment at or before it. */
   mEnd(m: number): number {
     return this.endAt(this.wm(m));

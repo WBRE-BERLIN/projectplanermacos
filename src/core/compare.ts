@@ -316,7 +316,7 @@ export function rescheduleRemaining(p: Project, status: number, ids?: number[]):
   const pick = chosen(ids);
   let changed = false;
   const tasks = p.tasks.map((t) => {
-    if (!pick(t) || t.percent >= 100 || t.actualFinish !== undefined || t.start > status) return t;
+    if (!pick(t) || t.summary || t.percent >= 100 || t.actualFinish !== undefined || t.start > status) return t;
     const c = taskCal(p, t);
     const next = c.fwd(status + 1);
     if (t.percent <= 0 && t.actualStart === undefined) {

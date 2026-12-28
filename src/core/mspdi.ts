@@ -1,10 +1,10 @@
 import { assignments, formatAssign, syncResources, type AssignText } from './resources';
 import { XMLParser } from 'fast-xml-parser';
-import { getCal, holidays, cleanHours, DEFAULT_HOURS } from './calendar';
-import { fromIso, toIso, ymd } from './dates';
+import { cleanHours, DEFAULT_HOURS, getCal, holidays, taskCal } from './calendar';
+import { day, fromIso, toIso, ymd } from './dates';
 import { blankTask, newProject } from './ops';
-import { schedule } from './scheduler';
-import type { CalendarException, ConstraintType, CustomField, CustomValue, LinkType, Project, Resource, Task } from './types';
+import { schedule, validSplits } from './scheduler';
+import type { CalendarDef, CalendarException, ConstraintType, CustomField, CustomValue, LinkType, Project, Resource, Task } from './types';
 
 /**
  * Microsoft Project XML (MSPDI). MS Project opens and saves this format directly
@@ -84,6 +84,8 @@ export function exportMspdi(p: Project): string {
   tag('FinishDate', endTime(lastFinish));
   if (p.statusDate !== undefined) tag('StatusDate', endTime(p.statusDate));
   tag('CalendarUID', 1);
+  tag('MultipleCriticalPaths', p.multiCritical ? 1 : 0);
+  tag('CriticalSlackLimit', p.criticalSlack ?? 0);
   tag('DefaultStartTime', clock(P.dayStart));
   tag('DefaultFinishTime', clock(Math.min(P.dayEnd, 1439)));
   tag('MinutesPerDay', P.perDay);
@@ -122,30 +124,41 @@ export function exportMspdi(p: Project): string {
     x.push('</WeekDay>');
   }
   x.push('</WeekDays>');
-  const exceptions: CalendarException[] = [];
-  for (let y = ymd(p.start).y - 1; y <= ymd(lastFinish).y + 2; y++) {
-    for (const h of holidays(y, p.calendar.bundesland)) {
-      if (p.calendar.workWeek[ymd(h.day).wd]) exceptions.push({ from: h.day, to: h.day, name: h.name, working: false });
+  /** Public holidays and exceptions of a calendar for the years of the plan. */
+  const exceptionsOf = (def: CalendarDef): CalendarException[] => {
+    const out: CalendarException[] = [];
+    const y0 = ymd(p.start).y - 1;
+    const y1 = ymd(lastFinish).y + 2;
+    for (let y = y0; y <= y1; y++) for (const h of holidays(y, def.bundesland)) if (def.workWeek[ymd(h.day).wd]) out.push({ from: h.day, to: h.day, name: h.name, working: false });
+    for (const ex of def.exceptions) {
+      if (!ex.yearly) out.push(ex);
+      else for (let y = y0; y <= y1; y++) out.push({ ...ex, from: day(y, ymd(ex.from).m, ymd(ex.from).d), to: day(y, ymd(ex.from).m, ymd(ex.from).d) + ex.to - ex.from });
     }
+    return out;
+  };
+  const exceptionXml = (ex: CalendarException, hours: string) =>
+    '<Exception><EnteredByOccurrences>0</EnteredByOccurrences>' +
+    `<TimePeriod><FromDate>${toIso(ex.from)}T00:00:00</FromDate><ToDate>${toIso(ex.to)}T23:59:00</ToDate></TimePeriod>` +
+    `<Occurrences>${ex.to - ex.from + 1}</Occurrences><Name>${esc(ex.name)}</Name><Type>1</Type><DayWorking>${ex.working ? 1 : 0}</DayWorking>` +
+    `${ex.working ? `<WorkingTimes>${hours}</WorkingTimes>` : ''}</Exception>`;
+  const exceptions = exceptionsOf(p.calendar);
+  if (exceptions.length) x.push('<Exceptions>', ...exceptions.map((ex) => exceptionXml(ex, times)), '</Exceptions>');
+  x.push('</Calendar>');
+  // the calendars tasks have of their own
+  const calUid = new Map<string, number>();
+  for (const c of p.calendars ?? []) {
+    if (!p.tasks.some((t) => t.calendar === c.id)) continue;
+    calUid.set(c.id, calUid.size + 2);
+    const C = getCal(c.def);
+    const hours = C.shifts.map(([f, t]) => `<WorkingTime><FromTime>${clock(f)}</FromTime><ToTime>${t >= 1440 ? '00:00:00' : clock(t)}</ToTime></WorkingTime>`).join('');
+    x.push(`<Calendar><UID>${calUid.get(c.id)}</UID><Name>${esc(c.name)}</Name><IsBaseCalendar>1</IsBaseCalendar><WeekDays>`);
+    for (let wd = 0; wd < 7; wd++) x.push(`<WeekDay><DayType>${wd + 1}</DayType><DayWorking>${c.def.workWeek[wd] ? 1 : 0}</DayWorking>${c.def.workWeek[wd] ? `<WorkingTimes>${hours}</WorkingTimes>` : ''}</WeekDay>`);
+    x.push('</WeekDays>');
+    const list = exceptionsOf(c.def);
+    if (list.length) x.push('<Exceptions>', ...list.map((ex) => exceptionXml(ex, hours)), '</Exceptions>');
+    x.push('</Calendar>');
   }
-  exceptions.push(...p.calendar.exceptions);
-  if (exceptions.length) {
-    x.push('<Exceptions>');
-    for (const ex of exceptions) {
-      x.push('<Exception><EnteredByOccurrences>0</EnteredByOccurrences>');
-      x.push(`<TimePeriod><FromDate>${toIso(ex.from)}T00:00:00</FromDate><ToDate>${toIso(ex.to)}T23:59:00</ToDate></TimePeriod>`);
-      x.push(`<Occurrences>${ex.to - ex.from + 1}</Occurrences>`);
-      tag('Name', ex.name);
-      tag('Type', 1);
-      tag('DayWorking', ex.working ? 1 : 0);
-      if (ex.working) {
-        x.push(`<WorkingTimes>${times}</WorkingTimes>`);
-      }
-      x.push('</Exception>');
-    }
-    x.push('</Exceptions>');
-  }
-  x.push('</Calendar></Calendars>');
+  x.push('</Calendars>');
 
   // Resources: the table, plus names that are only typed on tasks
   const full = syncResources(p);
@@ -168,7 +181,7 @@ export function exportMspdi(p: Project): string {
     tag('Start', from);
     tag('Finish', to);
     const elapsed = !!t.elapsed && !t.summary;
-    const length = elapsed ? ptMin(t.duration * 1440) : pt(t.duration);
+    const length = elapsed ? ptMin(t.duration * 1440) : t.summary ? pt(t.duration) : ptMin(t.duration * taskCal(p, t).perDay);
     tag('Duration', length);
     if (t.manual) {
       tag('ManualStart', from);
@@ -190,7 +203,7 @@ export function exportMspdi(p: Project): string {
       tag('ConstraintDate', finishType ? endTime(t.constraintDate, t.constraintTime) : startTime(t.constraintDate, t.constraintTime));
     }
     if (t.deadline !== undefined) tag('Deadline', endTime(t.deadline));
-    tag('CalendarUID', -1);
+    tag('CalendarUID', (!t.summary && t.calendar && calUid.get(t.calendar)) || -1);
     tag('Manual', t.manual ? 1 : 0);
     tag('Active', t.inactive ? 0 : 1);
     tag('Priority', t.priority ?? 500);
@@ -254,6 +267,15 @@ export function exportMspdi(p: Project): string {
         '</Assignment>',
     );
   }
+  // work that begins some days after its task: MS Project keeps that on the assignment
+  const assigned = new Set(assignments(full, true).map((a) => a.task.id));
+  for (const t of p.tasks) {
+    if (t.summary || assigned.has(t.id) || validSplits(t)[0]?.after !== 0) continue;
+    const c = taskCal(p, t);
+    const begin = c.mFwd(c.mSub(c.mAdd(t.start * 1440 + (t.startTime ?? 0), validSplits(t)[0].days * c.perDay + 1), 1));
+    const at = Math.floor(begin / 1440);
+    x.push(`<Assignment><UID>${auid++}</UID><TaskUID>${t.id}</TaskUID><ResourceUID>-65535</ResourceUID><Finish>${endTime(t.finish, t.finishTime)}</Finish><Start>${startTime(at, begin - at * 1440)}</Start><Units>1</Units></Assignment>`);
+  }
   x.push('</Assignments>');
   x.push('</Project>');
   return x.join('\n');
@@ -288,6 +310,80 @@ function daysOf(v: unknown, minutesPerDay: number): number {
   return Math.max(0, Math.round(minutes / minutesPerDay));
 }
 
+/** Days of a rule that comes back every year (Type 2: on a date, Type 3: "the first Monday in May"), for as long as the file says. */
+function yearlyDays(ex: any, from: number, to: number): number[] {
+  const month = +(ex.Month ?? NaN) + 1;
+  if (!(month >= 1 && month <= 12)) return [];
+  const out: number[] = [];
+  const times = +ex.Occurrences > 0 && String(ex.EnteredByOccurrences) === '1' ? +ex.Occurrences : 200;
+  for (let y = ymd(from).y; y <= ymd(to).y && out.length < times; y++) {
+    let d: number;
+    if (+ex.Type === 2) d = day(y, month, +ex.MonthDay || 1);
+    else {
+      // MonthItem 3 … 9 = Sunday … Saturday; MonthPosition 0 … 3 = first … fourth, 4 = last
+      const wd = +ex.MonthItem - 3;
+      const pos = +(ex.MonthPosition ?? 0);
+      if (!(wd >= 0 && wd <= 6)) return [];
+      if (pos === 4) {
+        const end = (month === 12 ? day(y + 1, 1, 1) : day(y, month + 1, 1)) - 1;
+        d = end - ((ymd(end).wd - wd + 7) % 7);
+      } else {
+        const first = day(y, month, 1);
+        d = first + ((wd - ymd(first).wd + 7) % 7) + pos * 7;
+      }
+    }
+    if (d >= from && d <= to) out.push(d);
+  }
+  return out;
+}
+
+/** A calendar of the file with what it takes over from its base calendar. `skip` is called for every exception that cannot be read. */
+function readCalendar(src: any, all: any[], skip: () => void, depth = 0): CalendarDef {
+  const base = depth < 5 && +(src.BaseCalendarUID ?? -1) >= 0 ? all.find((c) => c !== src && String(c.UID) === String(src.BaseCalendarUID)) : undefined;
+  const def: CalendarDef = base ? readCalendar(base, all, () => undefined, depth + 1) : { workWeek: [false, true, true, true, true, true, false], bundesland: '', exceptions: [] };
+  const days = asArray<any>(src.WeekDays?.WeekDay);
+  const hoursOf = (wd: any) =>
+    asArray<any>(wd.WorkingTimes?.WorkingTime)
+      .map((w): [number, number] => [timeOf(`T${w.FromTime}`) ?? 0, (timeOf(`T${w.ToTime}`) ?? 0) || 1440])
+      .filter(([f, t]) => t > f);
+  let first: [number, number][] | undefined;
+  for (const wd of days) {
+    const type = +wd.DayType;
+    const working = String(wd.DayWorking) === '1';
+    if (type >= 1 && type <= 7) {
+      def.workWeek[type - 1] = working;
+      // working hours: those of the first working day of the week; this app has one set per calendar
+      if (working && !first && hoursOf(wd).length) first = hoursOf(wd);
+    } else if (type === 0) {
+      // files of Project 2003 and older keep the exceptions among the week days
+      const from = dateOf(wd.TimePeriod?.FromDate);
+      const to = dateOf(wd.TimePeriod?.ToDate);
+      if (from !== undefined && to !== undefined && to >= from && to - from <= 1500 && !src.Exceptions) def.exceptions.push({ from, to, name: 'Ausnahme', working });
+    }
+  }
+  if (first) {
+    const clean = cleanHours(first);
+    if (JSON.stringify(clean) !== JSON.stringify(DEFAULT_HOURS)) def.hours = clean;
+    else delete def.hours;
+  }
+  for (const ex of asArray<any>(src.Exceptions?.Exception)) {
+    const from = dateOf(ex.TimePeriod?.FromDate);
+    const to = dateOf(ex.TimePeriod?.ToDate);
+    const type = +(ex.Type ?? 1) || 1;
+    const working = String(ex.DayWorking) === '1';
+    const name = String(ex.Name ?? 'Ausnahme');
+    if (from === undefined || to === undefined || to < from) continue;
+    if ((type === 2 || type === 3) && to > from) {
+      const list = yearlyDays(ex, from, to);
+      if (!list.length) skip();
+      for (const d of list) def.exceptions.push({ from: d, to: d, name, working });
+    } else if (type > 3 && to > from) skip(); // weekly and monthly rules
+    else if (to - from > 1500) skip();
+    else def.exceptions.push({ from, to, name, working });
+  }
+  return def;
+}
+
 export function importMspdi(xml: string): Project {
   const parser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, trimValues: true, processEntities: true });
   const doc = parser.parse(xml);
@@ -300,28 +396,17 @@ export function importMspdi(xml: string): Project {
   // Calendar: week days and exceptions of the project calendar
   const calendars = asArray<any>(src.Calendars?.Calendar);
   const calSrc = calendars.find((c) => String(c.UID) === String(src.CalendarUID)) ?? calendars[0];
-  p.calendar = { workWeek: [false, true, true, true, true, true, false], bundesland: '', exceptions: [] };
-  if (calSrc) {
-    for (const wd of asArray<any>(calSrc.WeekDays?.WeekDay)) {
-      const type = +wd.DayType;
-      if (type >= 1 && type <= 7) p.calendar.workWeek[type - 1] = String(wd.DayWorking) === '1';
-    }
-    // working hours: those of the first working day of the week; this app has one set per calendar
-    const first = asArray<any>(calSrc.WeekDays?.WeekDay).find((wd) => +wd.DayType >= 1 && +wd.DayType <= 7 && String(wd.DayWorking) === '1' && wd.WorkingTimes?.WorkingTime);
-    if (first) {
-      const hours = asArray<any>(first.WorkingTimes.WorkingTime)
-        .map((w): [number, number] => [timeOf(`T${w.FromTime}`) ?? 0, (timeOf(`T${w.ToTime}`) ?? 0) || 1440])
-        .filter(([f, t]) => t > f);
-      const clean = cleanHours(hours);
-      if (hours.length && JSON.stringify(clean) !== JSON.stringify(DEFAULT_HOURS)) p.calendar.hours = clean;
-    }
-    for (const ex of asArray<any>(calSrc.Exceptions?.Exception)) {
-      const from = dateOf(ex.TimePeriod?.FromDate);
-      const to = dateOf(ex.TimePeriod?.ToDate);
-      if (from === undefined || to === undefined || to < from || to - from > 366) continue;
-      p.calendar.exceptions.push({ from, to, name: String(ex.Name ?? 'Ausnahme'), working: String(ex.DayWorking) === '1' });
-    }
-  }
+  let skipped = 0;
+  p.calendar = calSrc ? readCalendar(calSrc, calendars, () => skipped++) : { workWeek: [false, true, true, true, true, true, false], bundesland: '', exceptions: [] };
+  /** A task's own calendar, added to the plan the first time a task uses it. */
+  const ownCalendar = (uid: string): string | undefined => {
+    const id = `ms${uid}`;
+    if (p.calendars?.some((c) => c.id === id)) return id;
+    const c = calendars.find((x) => String(x.UID) === uid);
+    if (!c || c === calSrc) return undefined;
+    p.calendars = [...(p.calendars ?? []), { id, name: String(c.Name ?? 'Kalender'), def: readCalendar(c, calendars, () => skipped++) }];
+    return id;
+  };
 
   // Resources and assignments → the resource table and the text in the resource column
   const resByUid = new Map<string, Resource>();
@@ -361,14 +446,33 @@ export function importMspdi(xml: string): Project {
 
   // custom fields of the file: Text, Number, Date and Flag columns that have a name of their own
   const fieldOf = new Map<number, CustomField>();
+  let tradeField = F_GEWERK;
   const OURS: Record<number, string> = { [F_GEWERK]: 'Gewerk', [F_BEREICH]: 'Bereich', [F_SEGMENTS]: 'Segmente', [F_LPH]: 'LPH' };
   for (const def of asArray<any>(src.ExtendedAttributes?.ExtendedAttribute)) {
     const id = +def.FieldID;
     const m = /^(Text|Number|Date|Flag)\d+$/.exec(String(def.FieldName ?? ''));
     const alias = String(def.Alias ?? '').trim();
-    if (!m || !alias || OURS[id] === alias) continue;
+    if (!m || OURS[id] === alias) continue;
+    // a column the office itself calls "Gewerk" is the trade
+    if (m[1] === 'Text' && /^gewerk$/i.test(alias)) {
+      tradeField = id;
+      continue;
+    }
     const type = m[1] === 'Number' ? 'number' : m[1] === 'Date' ? 'date' : m[1] === 'Flag' ? 'flag' : 'text';
-    fieldOf.set(id, { id: `ms${id}`, name: alias, type });
+    fieldOf.set(id, { id: `ms${id}`, name: alias || String(def.FieldName), type });
+  }
+  /** The moment the first assignment of a task begins, when that is later than the task itself. */
+  const lateWork = new Map<number, number>();
+  const taskStart = new Map(asArray<any>(src.Tasks?.Task).map((t) => [String(t.UID), String(t.Start ?? '')]));
+  const begins = new Map<string, string>();
+  for (const a of asArray<any>(src.Assignments?.Assignment)) {
+    const at = String(a.Start ?? '');
+    const key = String(a.TaskUID);
+    if (at && (!begins.has(key) || at < begins.get(key)!)) begins.set(key, at);
+  }
+  for (const [key, at] of begins) {
+    const d = dateOf(at);
+    if (d !== undefined && at > (taskStart.get(key) || at)) lateWork.set(+key, d * 1440 + (timeOf(at) ?? 0));
   }
   /** Baselines by number, each a list of the tasks' dates. */
   const baselines = new Map<number, Map<number, { start: number; finish: number; duration: number }>>();
@@ -376,10 +480,10 @@ export function importMspdi(xml: string): Project {
   let segId = 1;
   const tasks: Task[] = [];
   const used = new Set<number>();
-  const cal = getCal(p.calendar);
+  const planCal = getCal(p.calendar);
   // a project that begins in the middle of the day
   const begin = timeOf(src.StartDate);
-  if (begin !== undefined && begin > cal.dayStart && begin < cal.dayEnd) p.startTime = begin;
+  if (begin !== undefined && begin > planCal.dayStart && begin < planCal.dayEnd) p.startTime = begin;
   /** Start and finish as the file states them, to compare with our own calculation. */
   const fileDates = new Map<number, [number, number]>();
   /** The same as moments, to tell "Tuesday 17:00" and "Wednesday 08:00" apart from a real difference. */
@@ -391,6 +495,8 @@ export function importMspdi(xml: string): Project {
     if (String(s.IsNull) === '1' || level < 1 || !Number.isFinite(uid) || used.has(uid) || uid <= 0) continue;
     used.add(uid);
     const t = blankTask(uid, level, p.start);
+    if (String(s.Summary) !== '1' && +(s.CalendarUID ?? -1) >= 0) t.calendar = ownCalendar(String(s.CalendarUID));
+    const cal = taskCal(p, t);
     t.name = String(s.Name ?? '');
     t.manual = String(s.Manual) === '1';
     t.duration = String(s.Milestone) === '1' && daysOf(s.Duration, minutesPerDay) === 0 ? 0 : daysOf(s.Duration, minutesPerDay);
@@ -410,9 +516,16 @@ export function importMspdi(xml: string): Project {
         // a continuous duration counts the clock, not the calendar
         t.elapsed = true;
         t.duration = Math.abs(to - from - minutes) <= 1 ? minutes / 1440 : Math.max(1, fileFinish - fileStart + 1);
-      } else if (minutes > 0 && leaf && Math.abs(cal.mSpan(from, to) - minutes) <= 1 && Math.floor((cal.mAdd(cal.mFwd(from), minutes) - 1) / 1440) === fileFinish) {
+      } else if (minutes > 0 && leaf && Math.abs(cal.mSpan(from, to) - minutes) <= 1) {
         // the duration fits the dates in our calendar: keep it to the minute
         t.duration = minutes / cal.perDay;
+      } else if (t.manual && minutes > 0 && leaf && Math.abs(cal.mSpan(from, to) + (cal.isWorking(fileStart) ? 0 : cal.perDay) + (cal.isWorking(fileFinish) || fileFinish === fileStart ? 0 : cal.perDay) - minutes) <= 1) {
+        // begins or ends on a day off, which MS Project then counts as a day of work
+        t.duration = minutes / cal.perDay;
+      } else if (minutes > 0 && leaf && lateWork.has(uid) && Math.abs(cal.mSpan(lateWork.get(uid)!, to) - minutes) <= 1 && cal.mSpan(from, lateWork.get(uid)!) % cal.perDay === 0) {
+        // the work begins some days after the task: an interruption right at its start
+        t.duration = minutes / cal.perDay;
+        t.splits = [{ after: 0, days: cal.mSpan(from, lateWork.get(uid)!) / cal.perDay }];
       } else {
         // Hours per day differ between files and tasks (task calendars, night shifts), so the
         // working days between the two dates say more reliably how long the bar is.
@@ -421,7 +534,11 @@ export function importMspdi(xml: string): Project {
       }
       const unit = FORMAT_UNIT[format % 32];
       if (unit && leaf && t.duration > 0) t.durUnit = unit;
-      if (t.manual && timeOf(s.Start) !== undefined) t.startTime = timeOf(s.Start);
+      if (!leaf) t.summary = true;
+      if (t.manual) {
+        t.startTime = timeOf(s.Start);
+        t.finishTime = timeOf(s.Finish);
+      }
     }
     if (String(s.Estimated) === '1' && String(s.Summary) !== '1') t.estimated = true;
     t.percent = Math.min(100, Math.max(0, +(s.PercentComplete ?? 0) || 0));
@@ -465,7 +582,7 @@ export function importMspdi(xml: string): Project {
         if (value !== undefined) t.custom = { ...(t.custom ?? {}), [own.id]: value };
         continue;
       }
-      if (id === F_GEWERK && v) t.gewerk = v;
+      if (id === tradeField && v) t.gewerk = v;
       if (id === F_BEREICH && v) t.bereich = v;
       if (id === F_LPH && v !== '' && Number.isFinite(+v)) t.lph = Math.min(9, Math.max(0, Math.round(+v)));
       if (id === F_SEGMENTS && v) {
@@ -494,11 +611,15 @@ export function importMspdi(xml: string): Project {
     p.finish = dateOf(src.FinishDate);
   }
   p.statusDate = dateOf(src.StatusDate);
+  if (String(src.MultipleCriticalPaths) === '1') p.multiCritical = true;
+  const limit = Number(src.CriticalSlackLimit);
+  if (Number.isFinite(limit) && limit > 0) p.criticalSlack = limit;
   p.nextId = tasks.reduce((m, t) => Math.max(m, t.id + 1), 1);
   for (const g of new Set(tasks.map((t) => t.gewerk).filter(Boolean) as string[])) {
     if (!p.gewerke.some((x) => x.name === g)) p.gewerke.push({ name: g, color: '#5b8def' });
   }
   const result = schedule(p);
+  if (skipped) result.warnings = [...(result.warnings ?? []), `Import: ${skipped === 1 ? 'Eine Ausnahme des Kalenders kehrt' : `${skipped} Ausnahmen des Kalenders kehren`} nach einer Regel wieder, die nicht übernommen wurde. Bitte die freien Tage unter „Arbeitszeit ändern“ prüfen.`];
   // baselines become Terminstände: the plan as it is, with the dates the baseline holds
   for (const nr of [...baselines.keys()].sort((a, b) => a - b)) {
     const dates = baselines.get(nr)!;
@@ -518,7 +639,7 @@ export function importMspdi(xml: string): Project {
     if (d === undefined || (d[0] === t.start && d[1] === t.finish)) return false;
     // the end of one working day and the start of the next are the same moment of work
     const m = fileMoments.get(t.id);
-    const c = getCal(result.calendar);
+    const c = taskCal(result, t);
     const same = (file: number, day: number, time: number | undefined, fallback: number) => c.wm(file) === c.wm(day * 1440 + (time ?? fallback));
     return !(m && !t.elapsed && same(m[0], t.start, t.startTime, c.dayStart) && same(m[1], t.finish, t.finishTime, c.dayEnd));
   });

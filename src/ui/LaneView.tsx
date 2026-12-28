@@ -4,7 +4,7 @@ import { linkPath } from './GanttView';
 import { getCal, taskCal } from '../core/calendar';
 import { fmt, fmtDuration } from '../core/dates';
 import { setDurationByFinish, setStart, updateTask } from '../core/ops';
-import { parents } from '../core/scheduler';
+import { endDay, parents } from '../core/scheduler';
 import type { Project, Task } from '../core/types';
 import { LPH_COLORS, LPH_NAMES } from '../core/types';
 import { apply, getState, set, useApp, type LaneGroup } from '../store';
@@ -81,7 +81,7 @@ export function buildGroups(p: Project, by: LaneGroup, px: number, filter: strin
       const lanes: Task[][] = [];
       const ends: number[] = [];
       // a milestone needs room for its label
-      const endOf = (t: Task) => (t.duration === 0 ? t.start + Math.ceil(Math.min(160, 30 + t.name.length * 6.5) / px) : t.finish + 1);
+      const endOf = (t: Task) => (t.duration === 0 ? t.start + Math.ceil(Math.min(160, 30 + t.name.length * 6.5) / px) : endDay(t));
       for (const t of [...g.tasks].sort((a, b) => a.start - b.start || a.finish - b.finish)) {
         let lane = ends.findIndex((e) => e <= t.start);
         if (lane < 0) {
@@ -174,7 +174,7 @@ export function LaneView() {
           if (t.duration === 0) {
             const cx = scale.x(t.msEnd ? t.start + 1 : t.start);
             box.set(t.id, { x1: cx - 8, x2: cx + 8, y });
-          } else box.set(t.id, { x1: scale.x(t.start), x2: scale.x(t.finish + 1), y });
+          } else box.set(t.id, { x1: scale.x(t.start), x2: scale.x(endDay(t)), y });
         }
       });
     }
@@ -260,7 +260,7 @@ export function LaneView() {
                   const moveBy = dragging?.mode === 'move' ? dragging.delta : 0;
                   const growBy = dragging?.mode === 'resize' ? dragging.delta : 0;
                   const x = scale.x(t.start + moveBy);
-                  const w = Math.max(4, (t.finish + 1 - t.start + growBy) * scale.px - 1);
+                  const w = Math.max(4, (endDay(t) - t.start + growBy) * scale.px - 1);
                   const h = LANE_H - 4;
                   // segments as lighter and darker sections of the bar
                   const segs: React.ReactNode[] = [];

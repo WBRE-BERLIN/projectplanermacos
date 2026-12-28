@@ -50,6 +50,18 @@ fn convert(dir: &Path, input: &Path) -> Result<String, String> {
     }
 
     let output = std::env::temp_dir().join(format!("projectplaner-{}.xml", std::process::id()));
+    // Java cannot open every file name (an umlaut written as "u" plus two dots, as macOS does it,
+    // is lost when the program has no language set). The converter gets a copy with a plain name.
+    let plain = input.to_str().is_some_and(|s| s.is_ascii());
+    let copy = std::env::temp_dir().join(format!(
+        "projectplaner-{}.{}",
+        std::process::id(),
+        input.extension().and_then(|e| e.to_str()).filter(|e| e.is_ascii()).unwrap_or("mpp")
+    ));
+    if !plain {
+        std::fs::copy(input, &copy).map_err(|e| format!("Die Datei konnte nicht gelesen werden ({e})."))?;
+    }
+    let source = if plain { input } else { copy.as_path() };
     let classpath = lib.join("*").into_os_string();
     let mut command = Command::new(&java);
     command
@@ -58,16 +70,18 @@ fn convert(dir: &Path, input: &Path) -> Result<String, String> {
         .arg("-cp")
         .arg(&classpath)
         .arg("org.mpxj.sample.MpxjConvert")
-        .arg(input)
+        .arg(source)
         .arg(&output);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // no console window
     }
-    let result = command
-        .output()
-        .map_err(|e| format!("Der mpp-Konverter ließ sich nicht starten: {e}"))?;
+    let result = command.output();
+    if !plain {
+        let _ = std::fs::remove_file(&copy);
+    }
+    let result = result.map_err(|e| format!("Der mpp-Konverter ließ sich nicht starten: {e}"))?;
     let xml = std::fs::read_to_string(&output);
     let _ = std::fs::remove_file(&output);
 

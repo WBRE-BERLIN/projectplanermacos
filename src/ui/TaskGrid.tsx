@@ -530,7 +530,7 @@ export function TaskGrid({ rows, range, ensureRow, base, variance }: Props) {
   const cellContent = (t: Task, key: string, depth: number): React.ReactNode => {
     if (key === 'info') return <Indicators t={t} over={usageOf(p).over.has(t.id)} />;
     if (key === 'mode') {
-      return t.summary ? null : (
+      return t.summary && !t.manual ? null : (
         <button className="mode-btn" title={t.manual ? 'Manuell geplant – Klick: automatisch' : 'Automatisch geplant – Klick: manuell'} onClick={() => apply((proj) => updateTask(proj, t.id, { manual: !t.manual }))}>
           <ModeIcon manual={t.manual} />
         </button>

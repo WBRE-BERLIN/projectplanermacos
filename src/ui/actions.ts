@@ -260,7 +260,7 @@ export const actions = {
   },
   link: () => apply((p) => linkTasks(p, getState().selection)),
   unlink: () => apply((p) => unlinkTasks(p, getState().selection)),
-  manual: (manual: boolean) => apply((p) => updateTasks(p, getState().selection.filter((id) => !p.tasks.find((t) => t.id === id)?.summary), { manual })),
+  manual: (manual: boolean) => apply((p) => updateTasks(p, getState().selection.filter((id) => !manual || !p.tasks.find((t) => t.id === id)?.summary), { manual })),
   percent: (percent: number) => apply((p) => setPercent(p, getState().selection, percent)),
   setInactive: (inactive: boolean) => apply((p) => updateTasks(p, getState().selection, { inactive: inactive || undefined })),
   outline: (level: number) => apply((p) => showOutlineLevel(p, level)),
